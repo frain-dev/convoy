@@ -21,7 +21,7 @@ yq = "4.44.3"
 "go:go.uber.org/mock/mockgen" = "latest"
 "go:github.com/sqlc-dev/sqlc/cmd/sqlc" = "1.30.0"
 "go:github.com/daixiang0/gci" = "latest"
-"ubi:speakeasy-api/openapi" = "1.24.0"
+"github:speakeasy-api/openapi" = "1.24.0"
 
 # ℹ️ The settings below are sensible defaults for local development. When
 # deploying to production, you will want to configure these more carefully.
