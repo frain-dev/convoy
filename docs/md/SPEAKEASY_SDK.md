@@ -50,8 +50,14 @@ and inputs (`force`, `feature_branch`); each repo owns its generator.
 | Secret | Where | Purpose |
 | --- | --- | --- |
 | `SPEAKEASY_API_KEY` | `convoy`, `convoy.js` | Speakeasy generation (JS only now) |
-| `SDK_REPOS_PAT` | `convoy` | Dispatch workflows / open PRs on every SDK repo in the matrix |
-| `SDK_BOT_PAT` | every SDK repo (`convoy.js`, `convoy-python`, `convoy-java`, `convoy-go`, `convoy.rb`, `convoy-php`) | Open generation PRs so verify CI triggers — PRs opened with `GITHUB_TOKEN` do not fire `pull_request` workflows. Can be the same fine-grained token as `SDK_REPOS_PAT` (which must cover all matrix repos). |
+| `SDK_AUTOMATION_APP_ID`, `SDK_AUTOMATION_APP_KEY` | `convoy` | Mint repository-scoped GitHub App installation tokens for dispatch and PR lookup |
+| `SDK_BOOTSTRAP_APP_ID`, `SDK_BOOTSTRAP_APP_KEY` | `convoy` | Verify the JavaScript and Python SDKs already have their generator workflow |
+| `SDK_BOT_APP_ID`, `SDK_BOT_APP_KEY` | SDK repos | Open generation PRs and trigger verification CI |
+
+Bootstrap preserves an existing `.github/workflows/sdk_generation.yaml` and
+skips the migration when the file is already tracked. For first-time setup,
+run the script locally with `DRY_RUN=1` and submit the resulting changes for
+review with an identity authorized to add workflows.
 
 ## Speakeasy plan limit
 
