@@ -2,7 +2,7 @@
 # Bootstrap Speakeasy generation config into convoy.js and convoy-python and open PRs.
 #
 # Required env:
-#   SDK_REPOS_PAT  — token with contents:write + pull_requests:write on both SDK repos
+#   GH_TOKEN      — token with contents:write + pull_requests:write on both SDK repos
 # Optional:
 #   BRANCH_NAME    — feature branch name (default: feat/speakeasy-bootstrap-pde-755)
 #   DRY_RUN        — if "1", write local clones only and do not push/open PRs
@@ -16,20 +16,20 @@ DRY_RUN="${DRY_RUN:-0}"
 WORK_DIR="${WORK_DIR:-$(mktemp -d)}"
 
 # Bootstrap must land as a reviewable feature branch, never a protected ref;
-# SDK_REPOS_PAT could otherwise force-push straight to main on the SDK repos.
+# A write token could otherwise force-push straight to main on the SDK repos.
 case "$BRANCH_NAME" in
-  main|master|release/*|-*|*[!a-zA-Z0-9._/-]*)
+  main|master|release/*|refs/*|-*|*[!a-zA-Z0-9._/-]*)
     echo "Refusing to bootstrap onto branch '$BRANCH_NAME' (protected or invalid name)" >&2
     exit 1
     ;;
 esac
 
-if [[ -z "${SDK_REPOS_PAT:-}" && "$DRY_RUN" != "1" ]]; then
-  echo "SDK_REPOS_PAT is required (unless DRY_RUN=1)" >&2
+if [[ -z "${GH_TOKEN:-${SDK_REPOS_PAT:-}}" && "$DRY_RUN" != "1" ]]; then
+  echo "GH_TOKEN is required (unless DRY_RUN=1)" >&2
   exit 1
 fi
 
-export GH_TOKEN="${SDK_REPOS_PAT:-${GH_TOKEN:-}}"
+export GH_TOKEN="${GH_TOKEN:-${SDK_REPOS_PAT:-}}"
 
 # Authenticate git via gh's credential helper instead of embedding the token
 # in remote URLs (which would persist in .git/config and leak in error output).

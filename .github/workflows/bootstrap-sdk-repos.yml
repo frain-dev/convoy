@@ -3,7 +3,7 @@ name: Bootstrap SDK Speakeasy repos
 # One-shot / repeatable workflow that opens Speakeasy bootstrap PRs on
 # frain-dev/convoy.js and frain-dev/convoy-python from sdk/bootstrap/*.
 #
-# Required secret: SDK_REPOS_PAT (contents + pull_requests on both SDK repos)
+# Uses SDK_BOOTSTRAP_APP_ID and SDK_BOOTSTRAP_APP_KEY.
 
 on:
   workflow_dispatch:
@@ -27,19 +27,21 @@ jobs:
       - name: Check out convoy
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
-      - name: Ensure SDK_REPOS_PAT is configured
+      - name: Mint bootstrap installation token
+        id: bootstrap-token
         if: ${{ !inputs.dry_run }}
-        env:
-          SDK_REPOS_PAT: ${{ secrets.SDK_REPOS_PAT }}
-        run: |
-          if [ -z "$SDK_REPOS_PAT" ]; then
-            echo "::error::SDK_REPOS_PAT secret is required to open PRs on convoy.js / convoy-python"
-            exit 1
-          fi
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.SDK_BOOTSTRAP_APP_ID }}
+          private-key: ${{ secrets.SDK_BOOTSTRAP_APP_KEY }}
+          owner: frain-dev
+          repositories: convoy.js,convoy-python
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Bootstrap SDK repos and open PRs
         env:
-          SDK_REPOS_PAT: ${{ secrets.SDK_REPOS_PAT }}
+          GH_TOKEN: ${{ steps.bootstrap-token.outputs.token }}
           BRANCH_NAME: ${{ inputs.branch_name }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: |
