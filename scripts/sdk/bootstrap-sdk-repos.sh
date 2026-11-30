@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Bootstrap Speakeasy generation config into convoy.js and convoy-python and open PRs.
+# Verify existing SDK bootstrap or prepare first-time changes in local clones.
 #
 # Required env:
-#   GH_TOKEN      — token with contents:write + pull_requests:write on both SDK repos
+#   GH_TOKEN      — GitHub App installation token scoped to both SDK repos
 # Optional:
 #   BRANCH_NAME    — feature branch name (default: feat/speakeasy-bootstrap-pde-755)
 #   DRY_RUN        — if "1", write local clones only and do not push/open PRs
@@ -24,12 +24,12 @@ case "$BRANCH_NAME" in
     ;;
 esac
 
-if [[ -z "${GH_TOKEN:-${SDK_REPOS_PAT:-}}" && "$DRY_RUN" != "1" ]]; then
+if [[ -z "${GH_TOKEN:-}" && "$DRY_RUN" != "1" ]]; then
   echo "GH_TOKEN is required (unless DRY_RUN=1)" >&2
   exit 1
 fi
 
-export GH_TOKEN="${GH_TOKEN:-${SDK_REPOS_PAT:-}}"
+export GH_TOKEN="${GH_TOKEN:-}"
 
 # Authenticate git via gh's credential helper instead of embedding the token
 # in remote URLs (which would persist in .git/config and leak in error output).
@@ -260,19 +260,19 @@ clone_and_apply() {
 
   cd "$dest"
 
-  # Always rebuild the feature branch from the default branch: SDK PRs are
-  # squash-merged, so stacking on the stale feature branch makes every
-  # follow-up PR conflict with main's squashed copy of the same files.
-  # If the remote feature branch exists, capture its SHA as an explicit
-  # --force-with-lease expectation (bare lease rejects with "stale info"
-  # because the tracking ref from an explicit-refspec fetch is not covered
-  # by the single-branch clone's fetch config). Empty expectation means
-  # "branch must not exist yet" (first run).
-  local expected_sha=""
-  if git ls-remote --exit-code --heads origin -- "$BRANCH_NAME" >/dev/null 2>&1; then
-    expected_sha="$(git ls-remote origin "refs/heads/${BRANCH_NAME}" | awk '{print $1}')"
+  # Bootstrap is a one-time migration. Replaying it could overwrite an active
+  # generator, downgrade package versions, or undo SDK compatibility changes.
+  local workflow=".github/workflows/sdk_generation.yaml"
+  if git ls-files --error-unmatch "$workflow" >/dev/null 2>&1; then
+    echo "frain-dev/${repo} already tracks ${workflow}; skipping bootstrap"
+    return 0
   fi
-  git checkout -B "$BRANCH_NAME"
+  if [[ "$DRY_RUN" != "1" ]]; then
+    echo "frain-dev/${repo} needs initial workflow setup; use dry_run to prepare a reviewed workflow change" >&2
+    return 1
+  fi
+
+  git checkout -b "$BRANCH_NAME"
 
   # Prefer rsync when available; fall back to cp for local dry-runs.
   if command -v rsync >/dev/null 2>&1; then
@@ -304,44 +304,10 @@ major so hand-written API shapes are not silently broken.
 EOF
 )"
 
-  if [[ "$DRY_RUN" == "1" ]]; then
-    echo "DRY_RUN=1: leaving changes in ${dest}"
-    git --no-pager log -1 --oneline
-    git --no-pager diff --stat HEAD~1 || true
-    return 0
-  fi
+  echo "DRY_RUN=1: leaving changes in ${dest}"
+  git --no-pager log -1 --oneline
+  git --no-pager diff --stat HEAD~1
 
-  git push -u origin "$BRANCH_NAME" --force-with-lease="${BRANCH_NAME}:${expected_sha}"
-
-  local pr_url
-  pr_url="$(gh pr list --repo "frain-dev/${repo}" --head "$BRANCH_NAME" --json url --jq '.[0].url' || true)"
-  if [[ -z "$pr_url" || "$pr_url" == "null" ]]; then
-    pr_url="$(gh pr create \
-      --repo "frain-dev/${repo}" \
-      --base main \
-      --head "$BRANCH_NAME" \
-      --title "feat: Speakeasy API client bootstrap (PDE-755)" \
-      --body "$(cat <<EOF
-## Summary
-- Bootstrap Speakeasy generation from \`frain-dev/convoy\` \`docs/v3/openapi3.yaml\`
-- Keep webhook signature verification **hand-written** (shared \`signature-vectors.json\`)
-- Bump toward a new major so the first Speakeasy generation is an intentional API-shape break
-- Add CI that regenerates via Speakeasy and still runs verify vector tests
-
-## Secrets required
-- \`SPEAKEASY_API_KEY\` on this repository (Actions)
-- \`SDK_BOT_PAT\` on this repository so generation PRs trigger verify CI (PRs opened with \`GITHUB_TOKEN\` do not fire \`pull_request\` workflows)
-
-## Follow-up
-After merge, run **SDK Generation** (\`sdk_generation.yaml\`) with \`force=true\` to open the first generated API-client PR.
-
-Related: PDE-755 / frain-dev/convoy Speakeasy workflow.
-EOF
-)"
-)"
-  fi
-
-  echo "Opened/updated PR for ${repo}: ${pr_url}"
 }
 
 clone_and_apply "convoy.js"

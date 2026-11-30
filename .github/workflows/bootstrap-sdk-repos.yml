@@ -1,7 +1,7 @@
 name: Bootstrap SDK Speakeasy repos
 
-# One-shot / repeatable workflow that opens Speakeasy bootstrap PRs on
-# frain-dev/convoy.js and frain-dev/convoy-python from sdk/bootstrap/*.
+# Verify the existing SDK generator workflows on
+# frain-dev/convoy.js and frain-dev/convoy-python.
 #
 # Uses SDK_BOOTSTRAP_APP_ID and SDK_BOOTSTRAP_APP_KEY.
 
@@ -36,10 +36,9 @@ jobs:
           private-key: ${{ secrets.SDK_BOOTSTRAP_APP_KEY }}
           owner: frain-dev
           repositories: convoy.js,convoy-python
-          permission-contents: write
-          permission-pull-requests: write
+          permission-contents: read
 
-      - name: Bootstrap SDK repos and open PRs
+      - name: Verify SDK bootstrap or preview first-time changes
         env:
           GH_TOKEN: ${{ steps.bootstrap-token.outputs.token }}
           BRANCH_NAME: ${{ inputs.branch_name }}
