@@ -70,7 +70,7 @@ jobs:
       - name: Install OpenAPI CLI
         run: |
           # Prefer the pinned openapi binary over `curl | sh` Speakeasy CLI install.
-          mise install "ubi:speakeasy-api/openapi"
+          mise install "github:speakeasy-api/openapi"
           echo "$(dirname "$(mise which openapi)")" >> "$GITHUB_PATH"
           command -v openapi
 
