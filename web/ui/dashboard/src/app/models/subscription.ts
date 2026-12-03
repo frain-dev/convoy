@@ -17,6 +17,7 @@ export interface SUBSCRIPTION {
 	alert_config?: { count: number; threshold: string };
 	retry_config?: { type: string; retry_count: number; duration: number };
 	source_metadata?: SOURCE | null;
+	has_event_type_filters?: boolean;
 	filter_config?: { event_types: string[]; filter: { headers: string; body: string } } | null;
 	delivery_mode?: 'at_least_once' | 'at_most_once';
 	active_menu?: boolean;

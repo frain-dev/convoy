@@ -21,7 +21,7 @@ import (
 // GetSubscriptions
 //
 //	@Summary		List all subscriptions
-//	@Description	This endpoint fetches all the subscriptions
+//	@Description	List subscriptions. A row includes has_event_type_filters when a per-event-type filter has body, header, query, or path rules.
 //	@Id				GetSubscriptions
 //	@Tags			Subscriptions
 //	@Accept			json

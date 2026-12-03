@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/frain-dev/convoy/datastore"
+	"github.com/frain-dev/convoy/internal/filters"
+	log "github.com/frain-dev/convoy/pkg/logger"
 )
 
 func TestLoadSubscriptionsPaged_ForwardPagination(t *testing.T) {
@@ -492,4 +494,36 @@ func TestLoadSubscriptionsPaged_MetadataVerification(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLoadSubscriptionsPaged_EventTypeFilters(t *testing.T) {
+	db, ctx, service := setupTestDB(t)
+	defer db.GetConn().Close()
+
+	project, endpoint, source, _ := seedTestData(t, db)
+	withRule := createTestSubscription(project, endpoint, source)
+	withoutRule := createTestSubscription(project, endpoint, source)
+	for _, sub := range []*datastore.Subscription{withRule, withoutRule} {
+		sub.FilterConfig = &datastore.FilterConfiguration{EventTypes: []string{"user.created"}}
+		require.NoError(t, service.CreateSubscription(ctx, project.UID, sub))
+	}
+	filterService := filters.New(log.New("subscriptions-test", log.LevelError), db)
+	require.NoError(t, filterService.CreateFilter(ctx, &datastore.EventTypeFilter{
+		SubscriptionID: withRule.UID,
+		EventType:      "user.updated",
+		Body:           datastore.M{"status": "paid"},
+	}))
+
+	pageable := datastore.Pageable{PerPage: 20, Direction: datastore.Next}
+	pageable.SetCursors()
+	rows, _, err := service.LoadSubscriptionsPaged(ctx, project.UID, &datastore.FilterBy{}, pageable)
+	require.NoError(t, err)
+	flags := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		flags[row.UID] = row.HasEventTypeFilters
+	}
+	require.Contains(t, flags, withRule.UID)
+	require.Contains(t, flags, withoutRule.UID)
+	require.True(t, flags[withRule.UID])
+	require.False(t, flags[withoutRule.UID])
 }

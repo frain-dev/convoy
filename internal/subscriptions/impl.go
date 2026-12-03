@@ -533,6 +533,7 @@ func (s *Service) LoadSubscriptionsPaged(ctx context.Context, projectID string, 
 			continue
 		}
 		if sub != nil {
+			sub.HasEventTypeFilters = row.HasEventTypeFilters.Bool
 			subscriptions = append(subscriptions, *sub)
 		}
 	}
