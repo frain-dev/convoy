@@ -1,5 +1,22 @@
 # Convoy Changes
 
+## 26.10.1
+
+### Features
+
+- feat(dataplane): make the HTTP server read timeout configurable (#2895)
+
+### Improvements
+
+- test(build): add agent guidance and historical eval candidates (#2887)
+
+### Bug Fixes
+
+- fix(build): publish Homebrew formulas with dedicated apps (#2889)
+- fix(dashboard): paginate delivery attempt history (#2891)
+- fix(installer): wait for PgBouncer readiness before migrations (#2892)
+- fix: expand delivery attempts sidebar to full viewport height before scrolling (#2893)
+
 ## 26.7.3
 
 ### Breaking Changes
