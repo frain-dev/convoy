@@ -71,7 +71,7 @@ func ProcessBulkOnboard(deps BulkOnboardDeps) func(context.Context, *asynq.Task)
 			// the API layer's validation (services.ValidateEndpointURL) must be
 			// re-applied before creating anything from it.
 			if urlErr := validateOnboardItemURL(item.URL, project); urlErr != nil {
-				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: invalid endpoint URL %q: %v", item.URL, urlErr))
+				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: invalid endpoint URL %q: %v", util.RedactURL(item.URL), urlErr))
 				failCount++
 				continue
 			}
@@ -82,13 +82,13 @@ func ProcessBulkOnboard(deps BulkOnboardDeps) func(context.Context, *asynq.Task)
 			var endpointCreated bool
 
 			if findErr != nil && !errors.Is(findErr, datastore.ErrEndpointNotFound) {
-				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: failed to look up endpoint by URL %q: %v", item.URL, findErr))
+				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: failed to look up endpoint by URL %q: %v", util.RedactURL(item.URL), findErr))
 				failCount++
 				continue
 			}
 
 			if existingEndpoint != nil {
-				deps.Logger.WarnContext(ctx, fmt.Sprintf("bulk onboard: endpoint with URL %q already exists (uid=%s), skipping creation", item.URL, existingEndpoint.UID))
+				deps.Logger.WarnContext(ctx, fmt.Sprintf("bulk onboard: endpoint with URL %q already exists (uid=%s), skipping creation", util.RedactURL(item.URL), existingEndpoint.UID))
 				endpointID = existingEndpoint.UID
 			} else {
 				endpoint, epErr := buildEndpoint(ctx, deps, project, item)
