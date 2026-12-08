@@ -41,7 +41,7 @@ jobs:
             yq \
             "go:github.com/swaggo/swag/cmd/swag" \
             "npm:api-spec-converter" \
-            "ubi:speakeasy-api/openapi"
+            "github:speakeasy-api/openapi"
           mise reshim
           echo "$(dirname "$(mise which swag)")" >> "$GITHUB_PATH"
           echo "$(dirname "$(mise which api-spec-converter)")" >> "$GITHUB_PATH"

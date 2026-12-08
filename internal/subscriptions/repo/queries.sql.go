@@ -1348,7 +1348,14 @@ SELECT
     source_verifier_type, source_verifier_basic_username, source_verifier_basic_password,
     source_verifier_api_key_header_name, source_verifier_api_key_header_value,
     source_verifier_hmac_hash, source_verifier_hmac_header,
-    source_verifier_hmac_secret, source_verifier_hmac_encoding
+    source_verifier_hmac_secret, source_verifier_hmac_encoding,
+    EXISTS (
+        SELECT 1
+        FROM convoy.filters f
+        WHERE f.subscription_id = filtered_subscriptions.id
+          AND (f.body <> '{}'::jsonb OR f.headers <> '{}'::jsonb
+               OR f.query <> '{}'::jsonb OR f.path <> '{}'::jsonb)
+    ) AS has_event_type_filters
 FROM filtered_subscriptions
 ORDER BY
     CASE
@@ -1421,6 +1428,7 @@ type FetchSubscriptionsPaginatedRow struct {
 	SourceVerifierHmacHeader        string
 	SourceVerifierHmacSecret        string
 	SourceVerifierHmacEncoding      string
+	HasEventTypeFilters             pgtype.Bool
 }
 
 // ============================================================================
@@ -1499,6 +1507,7 @@ func (q *Queries) FetchSubscriptionsPaginated(ctx context.Context, arg FetchSubs
 			&i.SourceVerifierHmacHeader,
 			&i.SourceVerifierHmacSecret,
 			&i.SourceVerifierHmacEncoding,
+			&i.HasEventTypeFilters,
 		); err != nil {
 			return nil, err
 		}

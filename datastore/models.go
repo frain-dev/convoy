@@ -1274,6 +1274,9 @@ type Subscription struct {
 	FilterConfig    *FilterConfiguration    `json:"filter_config,omitempty" db:"filter_config" extensions:"x-nullable"`
 	RateLimitConfig *RateLimitConfiguration `json:"rate_limit_config,omitempty" db:"rate_limit_config" extensions:"x-nullable"`
 
+	// HasEventTypeFilters indicates whether the subscription list found a configured per-event-type rule.
+	HasEventTypeFilters bool `json:"has_event_type_filters,omitempty" db:"-"`
+
 	DeliveryMode DeliveryMode `json:"delivery_mode,omitempty" db:"delivery_mode"`
 
 	CreatedAt time.Time `json:"created_at,omitempty" db:"created_at" swaggertype:"string"`
