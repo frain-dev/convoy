@@ -9,11 +9,9 @@ name: Speakeasy SDK regeneration
 #
 # Required repository secrets:
 #   SPEAKEASY_API_KEY   — Speakeasy workspace API key (also required on convoy.js)
-#   SDK_REPOS_PAT       — GitHub PAT (or fine-grained token) that can
-#                         workflow_dispatch and open/edit PRs on every repo in
-#                         the trigger-sdk-repos matrix (convoy.js,
-#                         convoy-python, convoy-java, convoy-go, convoy.rb,
-#                         convoy-php)
+#   SDK_AUTOMATION_APP_ID and SDK_AUTOMATION_APP_KEY — a GitHub App installed
+#     on the SDK repositories. Dispatch tokens request Actions write and
+#     Pull requests read and are restricted to one repository per matrix job.
 
 on:
   push:
@@ -35,7 +33,6 @@ on:
         type: string
         required: false
 
-# Cross-repo dispatch and PR linking use SDK_REPOS_PAT, not GITHUB_TOKEN.
 permissions:
   contents: read
 
@@ -56,15 +53,10 @@ jobs:
       - name: Ensure required secrets are configured
         env:
           SPEAKEASY_API_KEY: ${{ secrets.SPEAKEASY_API_KEY }}
-          SDK_REPOS_PAT: ${{ secrets.SDK_REPOS_PAT }}
         run: |
           missing=0
           if [ -z "$SPEAKEASY_API_KEY" ]; then
             echo "::error::SPEAKEASY_API_KEY secret is not configured"
-            missing=1
-          fi
-          if [ -z "$SDK_REPOS_PAT" ]; then
-            echo "::error::SDK_REPOS_PAT secret is not configured (token that can open PRs on SDK repos)"
             missing=1
           fi
           exit "$missing"
@@ -78,7 +70,7 @@ jobs:
       - name: Install OpenAPI CLI
         run: |
           # Prefer the pinned openapi binary over `curl | sh` Speakeasy CLI install.
-          mise install "ubi:speakeasy-api/openapi"
+          mise install "github:speakeasy-api/openapi"
           echo "$(dirname "$(mise which openapi)")" >> "$GITHUB_PATH"
           command -v openapi
 
@@ -130,10 +122,26 @@ jobs:
             echo "name=speakeasy-sdk-regen-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check out Convoy
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Mint SDK installation token
+        id: dispatch-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.SDK_AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.SDK_AUTOMATION_APP_KEY }}
+          owner: frain-dev
+          repositories: ${{ matrix.repo }}
+          permission-actions: write
+          permission-pull-requests: read
+
       - name: Dispatch SDK generation workflow
         id: dispatch
         env:
-          GH_TOKEN: ${{ secrets.SDK_REPOS_PAT }}
+          GH_TOKEN: ${{ steps.dispatch-token.outputs.token }}
           REPO: ${{ matrix.repo }}
           # Map the boolean explicitly: honor a dispatched force=false and
           # default pushes (no inputs context) to force=true.
@@ -187,40 +195,36 @@ jobs:
           echo "run_url=https://github.com/$owner/$repo/actions/runs/$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Wait for SDK workflow
+        id: initial-wait
         env:
-          GH_TOKEN: ${{ secrets.SDK_REPOS_PAT }}
+          GH_TOKEN: ${{ steps.dispatch-token.outputs.token }}
           REPO: ${{ matrix.repo }}
           RUN_ID: ${{ steps.dispatch.outputs.run_id }}
-        run: |
-          owner="frain-dev"
-          repo="$REPO"
-          run_id="$RUN_ID"
+        run: bash scripts/sdk/wait-for-sdk-run.sh 90
 
-          # ~90 minutes (180 × 30s). Speakeasy generation plus PR creation can
-          # exceed a shorter window under load or free-tier limits.
-          for _ in $(seq 1 180); do
-            # Tolerate transient API failures (gh errors or non-JSON output);
-            # retry on the next tick instead of aborting under -e -o pipefail.
-            resp=$(gh api "repos/$owner/$repo/actions/runs/$run_id" || true)
-            status=$(echo "${resp:-{}}" | jq -r '.status // empty' 2>/dev/null || true)
-            conclusion=$(echo "${resp:-{}}" | jq -r '.conclusion // empty' 2>/dev/null || true)
-            if [ "$status" = "completed" ]; then
-              if [ "$conclusion" != "success" ]; then
-                echo "::error::$repo SDK generation failed: $conclusion"
-                exit 1
-              fi
-              exit 0
-            fi
-            sleep 30
-          done
+      - name: Mint SDK installation token
+        id: read-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.SDK_AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.SDK_AUTOMATION_APP_KEY }}
+          owner: frain-dev
+          repositories: ${{ matrix.repo }}
+          permission-actions: read
+          permission-pull-requests: read
 
-          echo "::error::Timed out waiting for $repo SDK generation"
-          exit 1
+      - name: Continue waiting with a fresh installation token
+        if: steps.initial-wait.outputs.pending == 'true'
+        env:
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
+          REPO: ${{ matrix.repo }}
+          RUN_ID: ${{ steps.dispatch.outputs.run_id }}
+        run: bash scripts/sdk/wait-for-sdk-run.sh 90 --final
 
       - name: Link SDK PR in summary
         if: success()
         env:
-          GH_TOKEN: ${{ secrets.SDK_REPOS_PAT }}
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
           REPO: ${{ matrix.repo }}
           BRANCH: ${{ steps.branch.outputs.name }}
           RUN_URL: ${{ steps.dispatch.outputs.run_url }}

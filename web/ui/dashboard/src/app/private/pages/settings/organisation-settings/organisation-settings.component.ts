@@ -101,7 +101,8 @@ export class OrganisationSettingsComponent implements OnInit {
 	async configureSSO() {
 		this.configuringSSO = true;
 		try {
-			const returnUrl = window.location.href || (window.location.origin + '/');
+			// Admin portal accepts an origin only. The settings path is rejected.
+			const returnUrl = window.location.origin;
 			const response = await this.settingService.getSSOAdminPortal(returnUrl);
 			const portalUrl = response?.data?.portal_url;
 			if (portalUrl) {

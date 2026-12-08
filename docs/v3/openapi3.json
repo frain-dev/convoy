@@ -8904,7 +8904,7 @@
         "tags": [
           "Subscriptions"
         ],
-        "description": "This endpoint fetches all the subscriptions",
+        "description": "List subscriptions. A row includes has_event_type_filters when a per-event-type filter has body, header, query, or path rules.",
         "operationId": "GetSubscriptions",
         "summary": "List all subscriptions"
       },
@@ -14839,6 +14839,10 @@
           "function": {
             "nullable": true,
             "type": "string"
+          },
+          "has_event_type_filters": {
+            "description": "HasEventTypeFilters indicates whether the subscription list found a configured per-event-type rule.",
+            "type": "boolean"
           },
           "name": {
             "type": "string"
