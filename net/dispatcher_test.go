@@ -1840,10 +1840,9 @@ func TestDispatcherDoLimitsDecodedResponseBody(t *testing.T) {
 				}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Encoding", encoding)
-					_, err := w.Write(body)
-					if err != nil {
-						t.Errorf("write response: %v", err)
-					}
+					// The dispatcher stops reading at the limit and closes the body,
+					// so writing an oversized response may fail with a reset.
+					_, _ = w.Write(body)
 				}))
 				defer server.Close()
 				req, err := http.NewRequest(http.MethodPost, server.URL, nil)
