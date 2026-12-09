@@ -875,7 +875,7 @@ func (d *Dispatcher) do(req *http.Request, res *Response, maxResponseSize int64,
 
 	response, err := client.Do(req)
 	if err != nil {
-		d.logger.Error("error sending request to API endpoint", "error", err)
+		d.logger.Error("error sending request to API endpoint", "error", util.RedactURLError(err))
 		res.Error = err.Error()
 		return err
 	}
@@ -969,10 +969,10 @@ func (d *Dispatcher) Ping(ctx context.Context, opts PingOptions) error {
 		}
 
 		lastErr = err
-		d.logger.Debugf("Ping failed with %s: %v", method, err)
+		d.logger.Debugf("Ping failed with %s: %v", method, util.RedactURLError(err))
 	}
 
-	d.logger.Warnf("All ping methods failed for %s", opts.Endpoint)
+	d.logger.Warnf("All ping methods failed for %s", util.RedactURL(opts.Endpoint))
 	return lastErr
 }
 

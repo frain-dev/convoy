@@ -71,7 +71,7 @@ func ProcessBulkOnboard(deps BulkOnboardDeps) func(context.Context, *asynq.Task)
 			// the API layer's validation (services.ValidateEndpointURL) must be
 			// re-applied before creating anything from it.
 			if urlErr := validateOnboardItemURL(item.URL, project); urlErr != nil {
-				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: invalid endpoint URL %q: %v", item.URL, urlErr))
+				deps.Logger.ErrorContext(ctx, invalidOnboardURLLogMessage(item.URL, urlErr))
 				failCount++
 				continue
 			}
@@ -82,13 +82,13 @@ func ProcessBulkOnboard(deps BulkOnboardDeps) func(context.Context, *asynq.Task)
 			var endpointCreated bool
 
 			if findErr != nil && !errors.Is(findErr, datastore.ErrEndpointNotFound) {
-				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: failed to look up endpoint by URL %q: %v", item.URL, findErr))
+				deps.Logger.ErrorContext(ctx, fmt.Sprintf("bulk onboard: failed to look up endpoint by URL %q: %v", util.RedactURL(item.URL), findErr))
 				failCount++
 				continue
 			}
 
 			if existingEndpoint != nil {
-				deps.Logger.WarnContext(ctx, fmt.Sprintf("bulk onboard: endpoint with URL %q already exists (uid=%s), skipping creation", item.URL, existingEndpoint.UID))
+				deps.Logger.WarnContext(ctx, fmt.Sprintf("bulk onboard: endpoint with URL %q already exists (uid=%s), skipping creation", util.RedactURL(item.URL), existingEndpoint.UID))
 				endpointID = existingEndpoint.UID
 			} else {
 				endpoint, epErr := buildEndpoint(ctx, deps, project, item)
@@ -163,6 +163,30 @@ func validateOnboardItemURL(rawURL string, project *datastore.Project) error {
 	enforceSecure := project.Config != nil && project.Config.SSL != nil && project.Config.SSL.EnforceSecureEndpoints
 	_, err := endpointurl.ValidateEndpointURL(rawURL, enforceSecure)
 	return err
+}
+
+// invalidOnboardURLLogMessage builds the log line for a rejected queue item.
+// Only the redacted URL and a fixed failure reason are logged: raw validation
+// errors (e.g. from url.Parse) can echo the full URL, including credentials.
+func invalidOnboardURLLogMessage(rawURL string, err error) string {
+	return fmt.Sprintf("bulk onboard: invalid endpoint URL %q: %s", util.RedactURL(rawURL), onboardURLFailureReason(err))
+}
+
+func onboardURLFailureReason(err error) string {
+	for _, known := range []error{
+		endpointurl.ErrEndpointURLRequired,
+		endpointurl.ErrHTTPSOnly,
+		endpointurl.ErrInvalidEndpointScheme,
+		endpointurl.ErrURLTemplateNotEnabled,
+		endpointurl.ErrURLTemplateInvalidToken,
+		endpointurl.ErrURLTemplateUnsupportedPart,
+		endpointurl.ErrURLTemplateInvalidURL,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return "malformed endpoint URL"
 }
 
 func buildEndpoint(ctx context.Context, deps BulkOnboardDeps, project *datastore.Project, item BulkOnboardItem) (*datastore.Endpoint, error) {
