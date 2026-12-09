@@ -1204,6 +1204,10 @@ func validate(c *Configuration) error {
 	}
 	ensureMaxResponseSize(c)
 
+	if err := validateRedisCredentialsFormat(c.Redis); err != nil {
+		return err
+	}
+
 	switch c.QueueProvider {
 	case "", RedisQueueProvider:
 		c.QueueProvider = RedisQueueProvider
@@ -1251,6 +1255,15 @@ func validate(c *Configuration) error {
 	}
 
 	return nil
+}
+
+func validateRedisCredentialsFormat(rc RedisConfiguration) error {
+	switch strings.ToLower(strings.TrimSpace(rc.CredentialsFormat)) {
+	case "", RedisCredentialsFormatLegacy, RedisCredentialsFormatLiteral:
+		return nil
+	default:
+		return fmt.Errorf("invalid redis.credentials_format %q (want %s or %s)", rc.CredentialsFormat, RedisCredentialsFormatLegacy, RedisCredentialsFormatLiteral)
+	}
 }
 
 func ensureJwtConfig(jwt *JwtRealmOptions) error {

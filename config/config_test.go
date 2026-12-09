@@ -1222,3 +1222,18 @@ func Test_RedisCredentialsFormatEnv(t *testing.T) {
 	require.NoError(t, envconfig.Process("", &rc))
 	require.Equal(t, "literal", rc.CredentialsFormat)
 }
+
+func Test_RedisCredentialsFormatValidation(t *testing.T) {
+	for _, format := range []string{"", "legacy", "literal", "LITERAL"} {
+		require.NoError(t, validateRedisCredentialsFormat(RedisConfiguration{CredentialsFormat: format}), format)
+	}
+
+	for _, format := range []string{"litteral", "raw", "true"} {
+		err := validateRedisCredentialsFormat(RedisConfiguration{CredentialsFormat: format})
+		require.Error(t, err, format)
+		require.Contains(t, err.Error(), "redis.credentials_format")
+	}
+
+	c := &Configuration{Redis: RedisConfiguration{Scheme: "redis", Host: "localhost", Port: 6379, CredentialsFormat: "litteral"}}
+	require.Error(t, validate(c))
+}
