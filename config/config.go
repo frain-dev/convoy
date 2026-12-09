@@ -475,6 +475,11 @@ type PrometheusConfiguration struct {
 	Dsn string `json:"dsn" envconfig:"CONVOY_PROM_DSN"`
 }
 
+const (
+	RedisCredentialsFormatLegacy  = "legacy"
+	RedisCredentialsFormatLiteral = "literal"
+)
+
 type RedisConfiguration struct {
 	Scheme           string `json:"scheme" envconfig:"CONVOY_REDIS_SCHEME"`
 	Host             string `json:"host" envconfig:"CONVOY_REDIS_HOST"`
@@ -486,10 +491,14 @@ type RedisConfiguration struct {
 	MasterName       string `json:"master_name" envconfig:"CONVOY_REDIS_SENTINEL_MASTER_NAME"`
 	SentinelUsername string `json:"sentinel_username" envconfig:"CONVOY_REDIS_SENTINEL_USERNAME"`
 	SentinelPassword string `json:"sentinel_password" envconfig:"CONVOY_REDIS_SENTINEL_PASSWORD"`
-	TLSSkipVerify    bool   `json:"tls_skip_verify" envconfig:"CONVOY_REDIS_TLS_SKIP_VERIFY"`
-	TLSCertFile      string `json:"tls_cert_file" envconfig:"CONVOY_REDIS_TLS_CERT_FILE"`
-	TLSKeyFile       string `json:"tls_key_file" envconfig:"CONVOY_REDIS_TLS_KEY_FILE"`
-	TLSCACertFile    string `json:"tls_ca_cert_file" envconfig:"CONVOY_REDIS_TLS_CA_CERT_FILE"`
+	// CredentialsFormat controls how Username and Password are put in the DSN:
+	// "legacy" (default) inserts them as-is, so percent-encoded values keep
+	// working; "literal" escapes them, so the real values can be set directly.
+	CredentialsFormat string `json:"credentials_format" envconfig:"CONVOY_REDIS_CREDENTIALS_FORMAT"`
+	TLSSkipVerify     bool   `json:"tls_skip_verify" envconfig:"CONVOY_REDIS_TLS_SKIP_VERIFY"`
+	TLSCertFile       string `json:"tls_cert_file" envconfig:"CONVOY_REDIS_TLS_CERT_FILE"`
+	TLSKeyFile        string `json:"tls_key_file" envconfig:"CONVOY_REDIS_TLS_KEY_FILE"`
+	TLSCACertFile     string `json:"tls_ca_cert_file" envconfig:"CONVOY_REDIS_TLS_CA_CERT_FILE"`
 }
 
 func (rc RedisConfiguration) IsSentinel() bool {
@@ -528,7 +537,11 @@ func (rc RedisConfiguration) BuildDsn() []string {
 
 	authPart := ""
 	if rc.Username != "" || rc.Password != "" {
-		authPart = fmt.Sprintf("%s@", url.UserPassword(rc.Username, rc.Password))
+		if strings.EqualFold(strings.TrimSpace(rc.CredentialsFormat), RedisCredentialsFormatLiteral) {
+			authPart = fmt.Sprintf("%s@", url.UserPassword(rc.Username, rc.Password))
+		} else {
+			authPart = fmt.Sprintf("%s:%s@", rc.Username, rc.Password)
+		}
 	}
 
 	dbPart := ""

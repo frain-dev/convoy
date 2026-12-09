@@ -626,6 +626,12 @@
       "default": ""
     },
     {
+      "json_path": "redis.credentials_format",
+      "env_var": "CONVOY_REDIS_CREDENTIALS_FORMAT",
+      "go_type": "string",
+      "default": ""
+    },
+    {
       "json_path": "redis.database",
       "env_var": "CONVOY_REDIS_DATABASE",
       "go_type": "string",

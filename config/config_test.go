@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1124,7 +1125,7 @@ func Test_PostgresCacheValidationSkippedForRedis(t *testing.T) {
 	require.NoError(t, validate(&c), "postgres cache tuning is irrelevant in redis mode")
 }
 
-func Test_RedisConfigurationBuildDsnEscapesCredentials(t *testing.T) {
+func Test_RedisConfigurationBuildDsnLiteralCredentials(t *testing.T) {
 	tests := []struct {
 		name     string
 		username string
@@ -1150,6 +1151,8 @@ func Test_RedisConfigurationBuildDsnEscapesCredentials(t *testing.T) {
 				Username: tc.username,
 				Password: tc.password,
 				Database: "2",
+
+				CredentialsFormat: RedisCredentialsFormatLiteral,
 			}
 
 			dsn := rc.BuildDsn()
@@ -1163,4 +1166,59 @@ func Test_RedisConfigurationBuildDsnEscapesCredentials(t *testing.T) {
 			require.Equal(t, 2, opts.DB)
 		})
 	}
+}
+
+func Test_RedisConfigurationBuildDsnLegacyCredentials(t *testing.T) {
+	tests := []struct {
+		name     string
+		format   string
+		username string
+		password string
+		want     string
+	}{
+		{name: "default unchanged", username: "user", password: "secret", want: "redis://user:secret@localhost:6379/2"},
+		{name: "explicit legacy unchanged", format: "legacy", username: "user", password: "secret", want: "redis://user:secret@localhost:6379/2"},
+		{name: "password only unchanged", password: "secret", want: "redis://:secret@localhost:6379/2"},
+		{name: "pre-encoded password kept as is", password: "demo%40password", want: "redis://:demo%40password@localhost:6379/2"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rc := RedisConfiguration{
+				Scheme:            "redis",
+				Host:              "localhost",
+				Port:              6379,
+				Username:          tc.username,
+				Password:          tc.password,
+				Database:          "2",
+				CredentialsFormat: tc.format,
+			}
+
+			dsn := rc.BuildDsn()
+			require.Equal(t, []string{tc.want}, dsn)
+
+			opts, err := redis.ParseURL(dsn[0])
+			require.NoError(t, err)
+			require.Equal(t, tc.username, opts.Username)
+			// legacy: percent-encoded values are decoded by the URL parser
+			require.Equal(t, strings.ReplaceAll(tc.password, "%40", "@"), opts.Password)
+		})
+	}
+}
+
+func Test_RedisConfigurationLiteralPercentPassword(t *testing.T) {
+	rc := RedisConfiguration{
+		Scheme: "redis", Host: "localhost", Port: 6379,
+		Password: "demo%40password", CredentialsFormat: "literal",
+	}
+	opts, err := redis.ParseURL(rc.BuildDsn()[0])
+	require.NoError(t, err)
+	require.Equal(t, "demo%40password", opts.Password)
+}
+
+func Test_RedisCredentialsFormatEnv(t *testing.T) {
+	t.Setenv("CONVOY_REDIS_CREDENTIALS_FORMAT", "literal")
+	var rc RedisConfiguration
+	require.NoError(t, envconfig.Process("", &rc))
+	require.Equal(t, "literal", rc.CredentialsFormat)
 }
