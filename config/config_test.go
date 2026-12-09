@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kelseyhightower/envconfig"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
 	"github.com/frain-dev/convoy"
@@ -1121,4 +1122,45 @@ func Test_PostgresCacheValidationSkippedForRedis(t *testing.T) {
 	c.Cache.Postgres.LocalReadTTLMs = maxPostgresCacheLocalReadTTLMs + 1
 
 	require.NoError(t, validate(&c), "postgres cache tuning is irrelevant in redis mode")
+}
+
+func Test_RedisConfigurationBuildDsnEscapesCredentials(t *testing.T) {
+	tests := []struct {
+		name     string
+		username string
+		password string
+	}{
+		{name: "plain", username: "user", password: "secret"},
+		{name: "password only", password: "secret"},
+		{name: "slash", password: "pa/ss"},
+		{name: "hash", password: "pa#ss"},
+		{name: "question mark", password: "pa?ss"},
+		{name: "percent", password: "pa%ss"},
+		{name: "percent followed by hex digits", password: "pa%41ss"},
+		{name: "space", password: "pa ss"},
+		{name: "at and colon", username: "us@er", password: "pa:s@s"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rc := RedisConfiguration{
+				Scheme:   "redis",
+				Host:     "localhost",
+				Port:     6379,
+				Username: tc.username,
+				Password: tc.password,
+				Database: "2",
+			}
+
+			dsn := rc.BuildDsn()
+			require.Len(t, dsn, 1)
+
+			opts, err := redis.ParseURL(dsn[0])
+			require.NoError(t, err)
+			require.Equal(t, "localhost:6379", opts.Addr)
+			require.Equal(t, tc.username, opts.Username)
+			require.Equal(t, tc.password, opts.Password)
+			require.Equal(t, 2, opts.DB)
+		})
+	}
 }

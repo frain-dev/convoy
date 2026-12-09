@@ -528,7 +528,7 @@ func (rc RedisConfiguration) BuildDsn() []string {
 
 	authPart := ""
 	if rc.Username != "" || rc.Password != "" {
-		authPart = fmt.Sprintf("%s:%s@", rc.Username, rc.Password)
+		authPart = fmt.Sprintf("%s@", url.UserPassword(rc.Username, rc.Password))
 	}
 
 	dbPart := ""
