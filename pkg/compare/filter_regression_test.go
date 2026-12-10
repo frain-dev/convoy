@@ -130,3 +130,38 @@ func TestCompareShortFilterKeysDoNotPanic(t *testing.T) {
 		})
 	}
 }
+
+// A null payload value must still be evaluated against a literal filter value
+// instead of silently dropping the condition.
+func TestCompareNullPayloadValueWithLiteralFilter(t *testing.T) {
+	tests := []struct {
+		name            string
+		payload, filter flatten.M
+		want            bool
+	}{
+		{"null does not match string",
+			flatten.M{"type": "invoice", "tier": nil},
+			flatten.M{"type": "invoice", "tier": "gold"},
+			false},
+		{"null matches null",
+			flatten.M{"type": "invoice", "tier": nil},
+			flatten.M{"type": "invoice", "tier": nil},
+			true},
+		{"null alone matches null",
+			flatten.M{"tier": nil},
+			flatten.M{"tier": nil},
+			true},
+		{"string does not match null",
+			flatten.M{"tier": "gold"},
+			flatten.M{"tier": nil},
+			false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Compare(tt.payload, tt.filter)
+			if err != nil || got != tt.want {
+				t.Fatalf("got (%v,%v), want match=%v", got, err, tt.want)
+			}
+		})
+	}
+}
