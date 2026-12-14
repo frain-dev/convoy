@@ -1,15 +1,16 @@
 package util
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -88,16 +89,16 @@ func ValidateEndpoint(s string, enforceSecure, customCA bool) (string, error) {
 				MinVersion: tls.VersionTLS12,
 			}
 		}
+		dialer := &net.Dialer{Timeout: 10 * time.Second, Control: requirePublicProbeAddress}
 		client := &http.Client{
 			Timeout: 10 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
 			Transport: otelhttp.NewTransport(&http.Transport{
-				DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-					dialer := &net.Dialer{}
-					return tls.DialWithDialer(dialer, network, addr, tlsConfig)
-				},
+				DialContext:         dialer.DialContext,
+				TLSClientConfig:     tlsConfig,
+				TLSHandshakeTimeout: 10 * time.Second,
 			}),
 		}
 
@@ -115,4 +116,36 @@ func ValidateEndpoint(s string, enforceSecure, customCA bool) (string, error) {
 	}
 
 	return u.String(), nil
+}
+
+var (
+	probeCGNAT = netip.MustParsePrefix("100.64.0.0/10")
+	probeNAT64 = netip.MustParsePrefix("64:ff9b::/96")
+	probe6to4  = netip.MustParsePrefix("2002::/16")
+)
+
+// The probe may connect only to public addresses. Validate the resolved peer in
+// the dial hook, rather than doing a separate lookup before dialing.
+func requirePublicProbeAddress(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("invalid probe address: %w", err)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("invalid probe IP: %w", err)
+	}
+	ip = ip.Unmap().WithZone("")
+	switch {
+	case probeNAT64.Contains(ip):
+		b := ip.As16()
+		ip = netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
+	case probe6to4.Contains(ip):
+		b := ip.As16()
+		ip = netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]})
+	}
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || probeCGNAT.Contains(ip) {
+		return errors.New("endpoint probe requires a public IP address")
+	}
+	return nil
 }
