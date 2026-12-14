@@ -28,6 +28,10 @@ import (
 //	@Security		ApiKeyAuth
 //	@Router			/v1/projects/{projectID}/meta-events [get]
 func (h *Handler) GetMetaEventsPaged(w http.ResponseWriter, r *http.Request) {
+	if h.rejectPortalLinkToken(w, r) {
+		return
+	}
+
 	var q *models.QueryListMetaEvent
 	data, err := q.Transform(r)
 	if err != nil {
@@ -69,6 +73,10 @@ func (h *Handler) GetMetaEventsPaged(w http.ResponseWriter, r *http.Request) {
 //	@Security		ApiKeyAuth
 //	@Router			/v1/projects/{projectID}/meta-events/{metaEventID} [get]
 func (h *Handler) GetMetaEvent(w http.ResponseWriter, r *http.Request) {
+	if h.rejectPortalLinkToken(w, r) {
+		return
+	}
+
 	metaEvent, err := h.retrieveMetaEvent(r)
 	if err != nil {
 		_ = render.Render(w, r, util.NewErrorResponse(err.Error(), http.StatusNotFound))
@@ -95,13 +103,25 @@ func (h *Handler) GetMetaEvent(w http.ResponseWriter, r *http.Request) {
 //	@Security		ApiKeyAuth
 //	@Router			/v1/projects/{projectID}/meta-events/{metaEventID}/resend [put]
 func (h *Handler) ResendMetaEvent(w http.ResponseWriter, r *http.Request) {
-	metaEvent, err := h.retrieveMetaEvent(r)
+	if h.rejectPortalLinkToken(w, r) {
+		return
+	}
+
+	project, err := h.retrieveProject(r)
+	if err != nil {
+		_ = render.Render(w, r, util.NewServiceErrResponse(err))
+		return
+	}
+	if !h.requireJWTProjectManage(w, r, project) {
+		return
+	}
+	metaEventRepo := meta_events.New(h.A.Logger, h.A.DB)
+	metaEvent, err := metaEventRepo.FindMetaEventByID(r.Context(), project.UID, chi.URLParam(r, "metaEventID"))
 	if err != nil {
 		_ = render.Render(w, r, util.NewErrorResponse(err.Error(), http.StatusNotFound))
 		return
 	}
 
-	metaEventRepo := meta_events.New(h.A.Logger, h.A.DB)
 	metaEventService := &services.MetaEventService{Queue: h.A.Queue, MetaEventRepo: metaEventRepo, Logger: h.A.Logger}
 	err = metaEventService.Run(r.Context(), metaEvent)
 	if err != nil {
