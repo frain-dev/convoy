@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -579,4 +580,64 @@ func (ka *KafkaAuth) transform() *datastore.KafkaAuth {
 
 type SourceResponse struct {
 	*datastore.Source
+	RedactCredentials bool `json:"-"`
+}
+
+func (sr SourceResponse) MarshalJSON() ([]byte, error) {
+	if sr.Source == nil || !sr.RedactCredentials {
+		return json.Marshal(sr.Source)
+	}
+	source := *sr.Source
+	if source.Verifier != nil {
+		verifier := *source.Verifier
+		if verifier.HMac != nil {
+			hmac := *verifier.HMac
+			hmac.Secret = ""
+			verifier.HMac = &hmac
+		}
+		if verifier.BasicAuth != nil {
+			basic := *verifier.BasicAuth
+			basic.Password = ""
+			verifier.BasicAuth = &basic
+		}
+		if verifier.ApiKey != nil {
+			key := *verifier.ApiKey
+			key.HeaderValue = ""
+			verifier.ApiKey = &key
+		}
+		source.Verifier = &verifier
+	}
+	if source.PubSub != nil {
+		pubsub := *source.PubSub
+		if pubsub.Sqs != nil {
+			sqs := *pubsub.Sqs
+			sqs.AccessKeyID, sqs.SecretKey = "", ""
+			pubsub.Sqs = &sqs
+		}
+		if pubsub.Google != nil {
+			google := *pubsub.Google
+			google.ServiceAccount = nil
+			pubsub.Google = &google
+		}
+		if pubsub.Kafka != nil {
+			kafka := *pubsub.Kafka
+			if kafka.Auth != nil {
+				auth := *kafka.Auth
+				auth.Password = ""
+				kafka.Auth = &auth
+			}
+			pubsub.Kafka = &kafka
+		}
+		if pubsub.Amqp != nil {
+			amqp := *pubsub.Amqp
+			if amqp.Auth != nil {
+				auth := *amqp.Auth
+				auth.Password = ""
+				amqp.Auth = &auth
+			}
+			pubsub.Amqp = &amqp
+		}
+		source.PubSub = &pubsub
+	}
+	return json.Marshal(&source)
 }

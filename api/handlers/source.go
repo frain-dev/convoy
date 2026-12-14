@@ -144,7 +144,7 @@ func (h *Handler) GetSource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fillSourceURL(source, baseUrl, org.CustomDomain.ValueOrZero())
-	resp := &models.SourceResponse{Source: source}
+	resp := &models.SourceResponse{Source: source, RedactCredentials: !h.canViewProjectCredentials(r, project)}
 
 	_ = render.Render(w, r, util.NewServerResponse("Source fetched successfully", resp, http.StatusOK))
 }
@@ -353,8 +353,9 @@ func (h *Handler) LoadSourcesPaged(w http.ResponseWriter, r *http.Request) {
 		fillSourceURL(&sourcesData[i], baseUrl, customDomain)
 	}
 
+	redactCredentials := !h.canViewProjectCredentials(r, project)
 	resp := models.NewListResponse(sourcesData, func(source datastore.Source) models.SourceResponse {
-		return models.SourceResponse{Source: &source}
+		return models.SourceResponse{Source: &source, RedactCredentials: redactCredentials}
 	})
 	_ = render.Render(w, r, util.NewServerResponse("Sources fetched successfully", models.PagedResponse{Content: resp, Pagination: &paginationData}, http.StatusOK))
 }

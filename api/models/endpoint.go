@@ -316,6 +316,7 @@ func (ea *EndpointAuthentication) Transform() *datastore.EndpointAuthentication 
 
 type EndpointResponse struct {
 	*datastore.Endpoint
+	RedactCredentials bool `json:"-"`
 }
 
 // MarshalJSON redacts sensitive fields before serializing the endpoint response.
@@ -327,13 +328,30 @@ func (er EndpointResponse) MarshalJSON() ([]byte, error) {
 
 	// Create a shallow copy to avoid mutating the original
 	e := *er.Endpoint
-	if e.Authentication != nil && e.Authentication.BasicAuth != nil {
+	if er.RedactCredentials {
+		e.SlackWebhookURL = ""
+		e.TeamsWebhookURL = ""
+	}
+	if e.Authentication != nil {
 		auth := *e.Authentication
-		ba := *auth.BasicAuth
-		if ba.Password != "" {
-			ba.Password = "[REDACTED]"
+		if auth.BasicAuth != nil {
+			ba := *auth.BasicAuth
+			if ba.Password != "" {
+				ba.Password = "[REDACTED]"
+			}
+			auth.BasicAuth = &ba
 		}
-		auth.BasicAuth = &ba
+		if er.RedactCredentials && auth.ApiKey != nil {
+			key := *auth.ApiKey
+			key.HeaderValue = ""
+			auth.ApiKey = &key
+		}
+		if er.RedactCredentials && auth.OAuth2 != nil {
+			oauth := *auth.OAuth2
+			oauth.ClientSecret = ""
+			oauth.SigningKey = nil
+			auth.OAuth2 = &oauth
+		}
 		e.Authentication = &auth
 	}
 	if e.MtlsClientCert != nil {

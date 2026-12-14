@@ -182,7 +182,7 @@ func (h *Handler) GetEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := &models.EndpointResponse{Endpoint: endpoint}
+	resp := &models.EndpointResponse{Endpoint: endpoint, RedactCredentials: !h.canViewProjectCredentials(r, project)}
 
 	resBytes, err := migrator.Marshal(resp)
 	if err != nil {
@@ -300,8 +300,9 @@ func (h *Handler) GetEndpoints(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	redactCredentials := !h.canViewProjectCredentials(r, project)
 	resp := models.NewListResponse(endpoints, func(endpoint datastore.Endpoint) models.EndpointResponse {
-		return models.EndpointResponse{Endpoint: &endpoint}
+		return models.EndpointResponse{Endpoint: &endpoint, RedactCredentials: redactCredentials}
 	})
 
 	pagedResp := models.PagedResponse{Content: &resp, Pagination: &paginationData}
