@@ -564,21 +564,25 @@ func (h *Handler) RequirePortalLinkOwnsSubscription() func(next http.Handler) ht
 	}
 }
 
+func (h *Handler) portalEndpointManager(w http.ResponseWriter, r *http.Request) (*datastore.PortalLink, bool) {
+	portalLink, err := h.retrievePortalLinkFromToken(r)
+	if err != nil {
+		_ = render.Render(w, r, util.NewServiceErrResponse(err))
+		return nil, false
+	}
+	if !portalLink.CanManageEndpoint {
+		_ = render.Render(w, r, util.NewErrorResponse("Unauthorized", http.StatusForbidden))
+		return nil, false
+	}
+	return portalLink, true
+}
+
 func (h *Handler) CanManageEndpoint() func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			portalLink, err := h.retrievePortalLinkFromToken(r)
-			if err != nil {
-				_ = render.Render(w, r, util.NewServiceErrResponse(err))
-				return
+			if _, ok := h.portalEndpointManager(w, r); ok {
+				next.ServeHTTP(w, r)
 			}
-
-			if !portalLink.CanManageEndpoint {
-				_ = render.Render(w, r, util.NewErrorResponse("Unauthorized", http.StatusForbidden))
-				return
-			}
-
-			next.ServeHTTP(w, r)
 		})
 	}
 }

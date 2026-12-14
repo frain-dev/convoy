@@ -932,3 +932,23 @@ func TestOAuth2TokenService_DefaultAlgorithm(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "test-token-default", token)
 }
+
+func TestOAuth2TokenService_ExchangeUncachedTokenReturnsMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"fixture-token","token_type":"Custom","expires_in":600}`))
+	}))
+	defer server.Close()
+
+	service := NewOAuth2TokenService(nil, log.New("convoy", log.LevelError))
+	started := time.Now()
+	token, err := service.ExchangeUncachedToken(context.Background(), &datastore.OAuth2{
+		URL: server.URL, GrantType: "client_credentials",
+		AuthenticationType: datastore.SharedSecretAuth,
+		ClientID:           "fixture-client", ClientSecret: "fixture-secret",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "fixture-token", token.AccessToken)
+	require.Equal(t, "Custom", token.TokenType)
+	require.WithinDuration(t, started.Add(10*time.Minute), token.ExpiresAt, 5*time.Second)
+}

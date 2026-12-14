@@ -43,8 +43,7 @@ type OAuth2TokenResponse struct {
 	Scope       string `json:"scope,omitempty"`
 }
 
-// CachedToken represents a cached OAuth2 access token
-// Exported for use in API handlers
+// CachedToken contains an OAuth2 access token and its effective expiration.
 type CachedToken struct {
 	AccessToken string    `json:"access_token"`
 	TokenType   string    `json:"token_type"`
@@ -132,35 +131,36 @@ func (s *OAuth2TokenService) GetAuthorizationHeader(ctx context.Context, endpoin
 		}
 	}
 
-	token, err := s.exchangeToken(ctx, oauth2, endpoint.UID)
+	cachedToken, err = s.ExchangeUncachedToken(ctx, oauth2)
 	if err != nil {
-		return "", fmt.Errorf("failed to exchange token: %w", err)
+		return "", err
 	}
 
+	if err := s.Cache.Set(ctx, cacheKey, cachedToken, time.Until(cachedToken.ExpiresAt)); err != nil {
+		s.Logger.Warn("failed to cache OAuth2 token", "error", err)
+	}
+
+	return fmt.Sprintf("%s %s", cachedToken.TokenType, cachedToken.AccessToken), nil
+}
+
+// ExchangeUncachedToken performs a one-shot exchange without reading or writing the delivery cache.
+func (s *OAuth2TokenService) ExchangeUncachedToken(ctx context.Context, oauth2 *datastore.OAuth2) (CachedToken, error) {
+	token, err := s.exchangeToken(ctx, oauth2)
+	if err != nil {
+		return CachedToken{}, fmt.Errorf("failed to exchange token: %w", err)
+	}
 	expiresIn := time.Duration(token.ExpiresIn) * time.Second
 	if expiresIn > maxTokenCacheTTL {
 		expiresIn = maxTokenCacheTTL
 	}
 	if expiresIn <= 0 {
-		expiresIn = 1 * time.Hour
+		expiresIn = time.Hour
 	}
-
-	cachedToken = CachedToken{
-		AccessToken: token.AccessToken,
-		TokenType:   token.TokenType,
-		ExpiresAt:   time.Now().Add(expiresIn),
-	}
-
-	err = s.Cache.Set(ctx, cacheKey, cachedToken, expiresIn)
-	if err != nil {
-		s.Logger.Warn("failed to cache OAuth2 token", "error", err)
-	}
-
 	tokenType := token.TokenType
 	if tokenType == "" {
 		tokenType = defaultTokenType
 	}
-	return fmt.Sprintf("%s %s", tokenType, token.AccessToken), nil
+	return CachedToken{AccessToken: token.AccessToken, TokenType: tokenType, ExpiresAt: time.Now().Add(expiresIn)}, nil
 }
 
 // InvalidateToken removes the cached token for an endpoint.
@@ -170,7 +170,7 @@ func (s *OAuth2TokenService) InvalidateToken(ctx context.Context, endpointID str
 }
 
 // exchangeToken exchanges credentials/assertion for an access token.
-func (s *OAuth2TokenService) exchangeToken(ctx context.Context, oauth2 *datastore.OAuth2, _ string) (*OAuth2TokenResponse, error) {
+func (s *OAuth2TokenService) exchangeToken(ctx context.Context, oauth2 *datastore.OAuth2) (*OAuth2TokenResponse, error) {
 	var reqBody url.Values
 	var err error
 
