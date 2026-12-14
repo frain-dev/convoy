@@ -39,6 +39,10 @@ func (h *Handler) CreateFilter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.requireJWTProjectManage(w, r, project) {
+		return
+	}
+
 	subscriptionID := chi.URLParam(r, "subscriptionID")
 
 	var newFilter models.CreateFilterRequest
@@ -281,6 +285,10 @@ func (h *Handler) UpdateFilter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.requireJWTProjectManage(w, r, project) {
+		return
+	}
+
 	subscriptionID := chi.URLParam(r, "subscriptionID")
 	filterID := chi.URLParam(r, "filterID")
 
@@ -416,6 +424,10 @@ func (h *Handler) DeleteFilter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.requireJWTProjectManage(w, r, project) {
+		return
+	}
+
 	subscriptionID := chi.URLParam(r, "subscriptionID")
 	filterID := chi.URLParam(r, "filterID")
 
@@ -537,6 +549,10 @@ func (h *Handler) BulkCreateFilters(w http.ResponseWriter, r *http.Request) {
 	project, err := h.retrieveProject(r)
 	if err != nil {
 		_ = render.Render(w, r, util.NewErrorResponse(err.Error(), http.StatusBadRequest))
+		return
+	}
+
+	if !h.requireJWTProjectManage(w, r, project) {
 		return
 	}
 
@@ -670,6 +686,10 @@ func (h *Handler) BulkUpdateFilters(w http.ResponseWriter, r *http.Request) {
 	project, err := h.retrieveProject(r)
 	if err != nil {
 		_ = render.Render(w, r, util.NewErrorResponse(err.Error(), http.StatusBadRequest))
+		return
+	}
+
+	if !h.requireJWTProjectManage(w, r, project) {
 		return
 	}
 

@@ -33,6 +33,17 @@ func (r RoleType) IsValid() bool {
 	}
 }
 
+// AllowsMemberProject preserves unscoped legacy membership roles while
+// enforcing an explicit project assignment on project-role memberships.
+func (r Role) AllowsMemberProject(projectID string) bool {
+	switch r.Type {
+	case RoleProjectAdmin, RoleProjectViewer:
+		return r.Project == "" || (projectID != "" && r.Project == projectID)
+	default:
+		return true
+	}
+}
+
 func (r *Role) HasProject(projectID string) bool {
 	return r.Project == projectID
 }

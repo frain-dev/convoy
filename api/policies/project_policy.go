@@ -65,7 +65,7 @@ func (pp *ProjectPolicy) checkAccess(ctx context.Context, res interface{}, check
 			return ErrNotAllowed
 		}
 
-		if checkMember(member) {
+		if member != nil && member.Role.AllowsMemberProject(project.UID) && checkMember(member) {
 			return nil
 		}
 

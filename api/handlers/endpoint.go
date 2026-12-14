@@ -90,12 +90,10 @@ func (h *Handler) CreateEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.IsReqWithPortalLinkToken(authUser) {
-		pLink, innerErr := h.retrievePortalLinkFromToken(r)
-		if innerErr != nil {
-			_ = render.Render(w, r, util.NewServiceErrResponse(innerErr))
+		pLink, ok := h.portalEndpointManager(w, r)
+		if !ok {
 			return
 		}
-
 		e.OwnerID = pLink.OwnerID
 	}
 
@@ -184,7 +182,7 @@ func (h *Handler) GetEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := &models.EndpointResponse{Endpoint: endpoint}
+	resp := &models.EndpointResponse{Endpoint: endpoint, RedactCredentials: !h.canViewProjectCredentials(r, project)}
 
 	resBytes, err := migrator.Marshal(resp)
 	if err != nil {
@@ -302,8 +300,9 @@ func (h *Handler) GetEndpoints(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	redactCredentials := !h.canViewProjectCredentials(r, project)
 	resp := models.NewListResponse(endpoints, func(endpoint datastore.Endpoint) models.EndpointResponse {
-		return models.EndpointResponse{Endpoint: &endpoint}
+		return models.EndpointResponse{Endpoint: &endpoint, RedactCredentials: redactCredentials}
 	})
 
 	pagedResp := models.PagedResponse{Content: &resp, Pagination: &paginationData}
@@ -567,6 +566,11 @@ func (h *Handler) UpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 	endpointID := chi.URLParam(r, "endpointID")
 
 	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser != nil && h.IsReqWithPortalLinkToken(authUser) {
+		if _, ok := h.portalEndpointManager(w, r); !ok {
+			return
+		}
+	}
 	if !h.ensurePortalLinkOwnsEndpoints(w, r, authUser, endpointID) {
 		return
 	}
@@ -660,6 +664,11 @@ func (h *Handler) DeleteEndpoint(w http.ResponseWriter, r *http.Request) {
 	endpointID := chi.URLParam(r, "endpointID")
 
 	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser != nil && h.IsReqWithPortalLinkToken(authUser) {
+		if _, ok := h.portalEndpointManager(w, r); !ok {
+			return
+		}
+	}
 	if !h.ensurePortalLinkOwnsEndpoints(w, r, authUser, endpointID) {
 		return
 	}
@@ -724,6 +733,11 @@ func (h *Handler) ExpireSecret(w http.ResponseWriter, r *http.Request) {
 	endpointID := chi.URLParam(r, "endpointID")
 
 	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser != nil && h.IsReqWithPortalLinkToken(authUser) {
+		if _, ok := h.portalEndpointManager(w, r); !ok {
+			return
+		}
+	}
 	if !h.ensurePortalLinkOwnsEndpoints(w, r, authUser, endpointID) {
 		return
 	}
@@ -790,6 +804,11 @@ func (h *Handler) PauseEndpoint(w http.ResponseWriter, r *http.Request) {
 	endpointID := chi.URLParam(r, "endpointID")
 
 	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser != nil && h.IsReqWithPortalLinkToken(authUser) {
+		if _, ok := h.portalEndpointManager(w, r); !ok {
+			return
+		}
+	}
 	if !h.ensurePortalLinkOwnsEndpoints(w, r, authUser, endpointID) {
 		return
 	}
@@ -864,6 +883,11 @@ func (h *Handler) ActivateEndpoint(w http.ResponseWriter, r *http.Request) {
 	endpointID := chi.URLParam(r, "endpointID")
 
 	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser != nil && h.IsReqWithPortalLinkToken(authUser) {
+		if _, ok := h.portalEndpointManager(w, r); !ok {
+			return
+		}
+	}
 	if !h.ensurePortalLinkOwnsEndpoints(w, r, authUser, endpointID) {
 		return
 	}
@@ -945,8 +969,20 @@ func (h *Handler) ActivateEndpoint(w http.ResponseWriter, r *http.Request) {
 //	@Security		ApiKeyAuth
 //	@Router			/v1/projects/{projectID}/endpoints/oauth2/test [post]
 func (h *Handler) TestOAuth2Connection(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.rejectPortalLinkToken(w, r) {
+		return
+	}
+	project, err := h.retrieveProject(r)
+	if err != nil {
+		_ = render.Render(w, r, util.NewServiceErrResponse(err))
+		return
+	}
+	if !h.requireJWTProjectManage(w, r, project) {
+		return
+	}
 	var testReq models.TestOAuth2Request
-	err := util.ReadJSON(r, &testReq)
+	err = util.ReadJSON(r, &testReq)
 	if err != nil {
 		h.A.Logger.Errorf("Failed to parse OAuth2 test request: %v", err)
 		_ = render.Render(w, r, util.NewErrorResponse("Invalid request format", http.StatusBadRequest))
@@ -971,15 +1007,6 @@ func (h *Handler) TestOAuth2Connection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create a temporary endpoint for testing
-	testEndpoint := &datastore.Endpoint{
-		UID: "test",
-		Authentication: &datastore.EndpointAuthentication{
-			Type:   datastore.OAuth2Authentication,
-			OAuth2: oauth2Config,
-		},
-	}
-
 	oauth2Service, err := h.newOAuth2TokenTestService()
 	if err != nil {
 		h.A.Logger.Errorf("Failed to configure OAuth2 test client: %v", err)
@@ -987,8 +1014,7 @@ func (h *Handler) TestOAuth2Connection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get authorization header (includes token type)
-	authHeader, err := oauth2Service.GetAuthorizationHeader(r.Context(), testEndpoint)
+	token, err := oauth2Service.ExchangeUncachedToken(r.Context(), oauth2Config)
 	if err != nil {
 		h.A.Logger.Errorf("OAuth2 token exchange failed: %v", err)
 		_ = render.Render(w, r, util.NewServerResponse(
@@ -1002,47 +1028,13 @@ func (h *Handler) TestOAuth2Connection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse token type and access token from authorization header
-	// Format: "TokenType access_token" (e.g., "Bearer token123" or "CustomType token123")
-	parts := strings.SplitN(authHeader, " ", 2)
-	tokenType := "Bearer" // Default
-	var accessToken string
-	if len(parts) == 2 {
-		tokenType = parts[0]
-		accessToken = parts[1]
-	} else {
-		// Fallback if format is unexpected
-		accessToken = authHeader
-	}
-
-	// Get the cached token to return full response details (including expires_at)
-	cacheKey := "oauth2_token:test"
-	var cachedToken services.CachedToken
-	err = h.A.Cache.Get(r.Context(), cacheKey, &cachedToken)
-
-	var expiresAt time.Time
-	if err == nil {
-		// Use token type from cache if available (more accurate)
-		if cachedToken.TokenType != "" {
-			tokenType = cachedToken.TokenType
-		}
-		if cachedToken.AccessToken != "" {
-			accessToken = cachedToken.AccessToken
-		}
-		expiresAt = cachedToken.ExpiresAt
-	}
-
-	// Return full response with token details
 	resp := models.TestOAuth2Response{
 		Success:     true,
-		AccessToken: accessToken,
-		TokenType:   tokenType,
-		ExpiresAt:   expiresAt,
+		AccessToken: token.AccessToken,
+		TokenType:   token.TokenType,
+		ExpiresAt:   token.ExpiresAt,
 		Message:     "OAuth2 connection successful",
 	}
-
-	// Clean up test cache entry
-	_ = h.A.Cache.Delete(r.Context(), cacheKey)
 
 	_ = render.Render(w, r, util.NewServerResponse("OAuth2 connection test successful", resp, http.StatusOK))
 }
@@ -1066,7 +1058,7 @@ func (h *Handler) newOAuth2TokenTestService() (*services.OAuth2TokenService, err
 	}
 
 	return services.NewOAuth2TokenService(
-		h.A.Cache,
+		nil,
 		h.A.Logger,
 		services.WithOAuth2HTTPClient(dispatcher.NotificationHTTPClient()),
 		services.WithOAuth2Context(dispatcher.ContextWithRules),

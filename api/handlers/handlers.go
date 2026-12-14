@@ -229,6 +229,27 @@ func (h *Handler) requireJWTProjectManage(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+// canViewProjectCredentials keeps stored credentials available to existing
+// editors, but not to callers with read-only access.
+func (h *Handler) canViewProjectCredentials(r *http.Request, project *datastore.Project) bool {
+	authUser := middleware.GetAuthUserFromContext(r.Context())
+	if authUser == nil {
+		return false
+	}
+	switch {
+	case h.IsReqWithPortalLinkToken(authUser):
+		link, err := h.retrievePortalLinkFromToken(r)
+		return err == nil && link != nil && link.CanManageEndpoint
+	case h.IsReqWithProjectAPIKey(authUser):
+		key, ok := authUser.APIKey.(*datastore.APIKey)
+		return ok && key != nil && key.Role.Type != auth.RoleProjectViewer
+	case h.IsReqWithJWT(authUser), h.IsReqWithPersonalAccessToken(authUser):
+		return h.A.Authz.Authorize(r.Context(), string(policies.PermissionProjectManage), project) == nil
+	default:
+		return authUser.AuthenticatedByRealm == auth.FileRealmName && authUser.Role.Type == auth.RoleInstanceAdmin
+	}
+}
+
 // canViewRawHeaders reports whether the caller may see unredacted request and
 // response headers on event deliveries and delivery attempts. Portal-link
 // holders are external, weakest-trust callers, so their headers stay redacted;
@@ -564,21 +585,25 @@ func (h *Handler) RequirePortalLinkOwnsSubscription() func(next http.Handler) ht
 	}
 }
 
+func (h *Handler) portalEndpointManager(w http.ResponseWriter, r *http.Request) (*datastore.PortalLink, bool) {
+	portalLink, err := h.retrievePortalLinkFromToken(r)
+	if err != nil {
+		_ = render.Render(w, r, util.NewServiceErrResponse(err))
+		return nil, false
+	}
+	if !portalLink.CanManageEndpoint {
+		_ = render.Render(w, r, util.NewErrorResponse("Unauthorized", http.StatusForbidden))
+		return nil, false
+	}
+	return portalLink, true
+}
+
 func (h *Handler) CanManageEndpoint() func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			portalLink, err := h.retrievePortalLinkFromToken(r)
-			if err != nil {
-				_ = render.Render(w, r, util.NewServiceErrResponse(err))
-				return
+			if _, ok := h.portalEndpointManager(w, r); ok {
+				next.ServeHTTP(w, r)
 			}
-
-			if !portalLink.CanManageEndpoint {
-				_ = render.Render(w, r, util.NewErrorResponse("Unauthorized", http.StatusForbidden))
-				return
-			}
-
-			next.ServeHTTP(w, r)
 		})
 	}
 }
