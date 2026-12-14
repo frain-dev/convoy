@@ -67,6 +67,9 @@
     "typescript-eslint": "8.56.1"
   },
   "overrides": {
+    "sockjs": {
+      "websocket-driver": "0.8.3"
+    },
     "dompurify": "^3.4.2",
     "uuid": "11.1.1",
     "tar": "^7.5.11",
