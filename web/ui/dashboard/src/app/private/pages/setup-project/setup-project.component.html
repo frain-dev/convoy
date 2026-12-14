@@ -111,6 +111,9 @@
       </div>
 
       <div class="order-11">
+        @if (setupError) {
+          <p role="alert" class="font-body text-[12px] text-new.text-primary mb-8px text-right">{{ setupError }}</p>
+        }
         @if (setupSaveHint) {
           <p class="font-body text-[12px] text-new.text-secondary mb-8px text-right">{{ setupSaveHint }}</p>
         }
