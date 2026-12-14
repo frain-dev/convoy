@@ -439,7 +439,7 @@ export class CreateSubscriptionComponent implements OnInit {
 			return;
 		}
 
-		if (!this.showAction && this.endpoints.length) this.subscriptionForm.patchValue({ name: this.endpoints?.find(endpoint => endpoint.uid == this.subscriptionForm.value.endpoint_id)?.name + ' Subscription' });
+		if (!setup && !this.showAction && this.endpoints.length) this.subscriptionForm.patchValue({ name: this.endpoints?.find(endpoint => endpoint.uid == this.subscriptionForm.value.endpoint_id)?.name + ' Subscription' });
 
 		// check subscription form validation
 		if (this.subscriptionForm.invalid) {
@@ -588,7 +588,7 @@ export class CreateSubscriptionComponent implements OnInit {
 			}
 
 			this.subscription = response.data;
-			if (setup) await this.privateService.getProjectStat({ refresh: true });
+			if (setup) await this.privateService.getProjectStat({ refresh: true }).catch(() => undefined);
 			this.privateService.getSubscriptions();
 			localStorage.removeItem('FUNCTION');
 			this.createdSubscription = true;

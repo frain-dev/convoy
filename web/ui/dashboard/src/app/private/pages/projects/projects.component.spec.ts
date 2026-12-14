@@ -1,5 +1,6 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { ReactiveFormsModule } from '@angular/forms';
 import { RouterTestingModule } from '@angular/router/testing';
 import { of, Subject } from 'rxjs';
 import { ProjectsComponent } from './projects.component';
@@ -16,7 +17,7 @@ describe('ProjectsComponent trial CTA', () => {
 
 	beforeEach(async () => {
 		await TestBed.configureTestingModule({
-			imports: [RouterTestingModule],
+			imports: [RouterTestingModule, ReactiveFormsModule],
 			declarations: [ProjectsComponent],
 			schemas: [CUSTOM_ELEMENTS_SCHEMA],
 			providers: [
@@ -34,7 +35,8 @@ describe('ProjectsComponent trial CTA', () => {
 						hasLicense: () => false,
 						isLimitAvailable: () => false,
 						isLimitReached: () => false,
-						limitReachedMessage: () => ''
+						limitReachedMessage: () => '',
+						limitActionTooltip: () => 'Upgrade your plan'
 					}
 				},
 				{
@@ -93,7 +95,7 @@ describe('ProjectsComponent trial CTA', () => {
 		expect(component.trialModalMode).toBe('self_hosted');
 	});
 
-	it('blocks cloud project create until trial starts', async () => {
+	it('blocks cloud project create until trial starts', fakeAsync(() => {
 		const billing = TestBed.inject(BillingPaymentDetailsService) as { getBillingConfig: () => unknown };
 		billing.getBillingConfig = () =>
 			of({
@@ -105,12 +107,23 @@ describe('ProjectsComponent trial CTA', () => {
 		const trialStatus = TestBed.inject(TrialStatusService) as { eligible$: unknown; refresh: () => Promise<void> };
 		trialStatus.eligible$ = of(true);
 
-		await component.ngOnInit();
+		fixture.detectChanges(false);
+		flushMicrotasks();
 		expect(component.canStartCloudTrial).toBeTrue();
 		expect(component.shouldBlockProjectCreation).toBeTrue();
 		expect(component.emptyStateCreateDisabled).toBeTrue();
 		expect(component.canShowSelfHostedTrialUpsell).toBeFalse();
-	});
+
+		spyOn(component, 'openTrialModal');
+		fixture.changeDetectorRef.markForCheck();
+		fixture.detectChanges(false);
+		const page: HTMLElement = fixture.nativeElement;
+		expect(page.querySelector('convoy-tooltip')).toBeNull();
+		const trialButton = Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Start a free trial');
+		expect(trialButton).withContext(page.textContent ?? "").toBeDefined();
+		trialButton?.click();
+		expect(component.openTrialModal).toHaveBeenCalled();
+	}));
 
 	it('does not offer a cloud trial on OSS', async () => {
 		component.billingStrategy = 'oss';

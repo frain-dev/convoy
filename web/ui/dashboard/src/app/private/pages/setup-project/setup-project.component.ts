@@ -49,6 +49,8 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 	useExistingEndpoint = false;
 	automaticSubscription = true;
 	subscriptionData: any;
+	setupError = '';
+	isSavingSetup = false;
 	isLoading = false;
 	showLoader = false;
 	connectPubSub = false;
@@ -100,8 +102,7 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 
 	onCreateEndpoint(newEndpoint: ENDPOINT) {
 		this.newEndpoint = newEndpoint;
-		this.selectedEndpointId = newEndpoint.uid;
-		this.syncSelectedResourcesToSubscriptionForm();
+		this.createSubscriptionForm.subscriptionForm.patchValue({ endpoint_id: newEndpoint.uid });
 	}
 
 	async getReusableResources() {
@@ -162,13 +163,13 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 	get canSave(): boolean {
 		this.syncSelectedResourcesToSubscriptionForm();
 
-		return !this.setupSaveHint;
+		return !this.isSavingSetup && !this.setupSaveHint;
 	}
 
 	get setupSaveHint(): string {
 		if (this.isLoading) return 'Loading setup details...';
 		if (this.useExistingEndpoint && !this.selectedEndpointId) return 'Select an endpoint to continue.';
-		if (!this.useExistingEndpoint && !this.createEndpointForm?.addNewEndpointForm?.valid) return 'Create a valid endpoint to continue.';
+		if (!this.useExistingEndpoint && !this.newEndpoint && !this.createEndpointForm?.addNewEndpointForm?.valid) return 'Create a valid endpoint to continue.';
 		// Incoming: require source form valid (we create the source on Save and Proceed; no id until then)
 		if (this.projectType === 'incoming' && this.useExistingSource && !this.selectedSourceId) return 'Select a source to continue.';
 		if (this.projectType === 'incoming' && !this.useExistingSource && this.createSourceForm && !this.createSourceForm.sourceForm?.valid) return 'Create a valid source to continue.';
@@ -178,12 +179,26 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 	}
 
 	async saveProjectConfig() {
+		if (!this.canSave) return;
+		this.setupError = '';
+		this.isSavingSetup = true;
 		this.toggleFormsLoaders(true);
+		try {
+			await this.saveProjectResources();
+		} catch {
+			this.setupError = 'Could not finish setup. Please try again.';
+		} finally {
+			this.toggleFormsLoaders(false);
+			this.isSavingSetup = false;
+		}
+	}
+
+	private async saveProjectResources() {
 		const selectedEndpoint = this.endpoints.find(endpoint => endpoint.uid === this.selectedEndpointId);
-		const endpointName = this.useExistingEndpoint ? selectedEndpoint?.name : this.createEndpointForm.addNewEndpointForm.value.name;
+		const endpointName = this.useExistingEndpoint ? selectedEndpoint?.name : (this.newEndpoint?.name ?? this.createEndpointForm.addNewEndpointForm.value.name);
 		this.createSubscriptionForm.subscriptionForm.patchValue({
 			name: `${endpointName}'s Subscription`,
-			endpoint_id: this.selectedEndpointId || this.createSubscriptionForm.subscriptionForm.get('endpoint_id')?.value,
+			endpoint_id: this.useExistingEndpoint ? this.selectedEndpointId : this.newEndpoint?.uid ?? null,
 			source_id: this.selectedSourceId || this.createSubscriptionForm.subscriptionForm.get('source_id')?.value
 		});
 		const fc = this.createSubscriptionForm.subscriptionForm.get('filter_config');
@@ -208,9 +223,13 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 			return;
 		}
 
-		const endpointForm = this.createEndpointForm;
-		const needSaveEndpoint = !this.useExistingEndpoint && endpointForm && !endpointForm.endpointCreated;
-		if (needSaveEndpoint) await this.createEndpointForm.saveEndpoint();
+		if (!this.useExistingEndpoint && !this.newEndpoint) {
+			await this.createEndpointForm.saveEndpoint();
+			if (!this.newEndpoint) {
+				this.setupError = 'Could not create the endpoint. Check its settings and try again.';
+				return;
+			}
+		}
 		if (!this.useExistingSource && this.createSourceForm && !this.createSourceForm.sourceCreated) await this.createSourceForm.saveSource();
 		if (this.createSourceForm?.sourceCreated && this.createSourceForm?.sourceData?.uid) {
 			this.createSubscriptionForm.subscriptionForm.patchValue({ source_id: this.createSourceForm.sourceData.uid });
@@ -232,10 +251,9 @@ export class SetupProjectComponent implements OnInit, AfterViewInit {
 			this.toggleFormsLoaders(false);
 			return this.createSubscriptionForm.subscriptionForm.markAllAsTouched();
 		}
-		try {
-			this.createSubscriptionForm.saveSubscription(true);
-		} catch (error) {
-			this.toggleFormsLoaders(false);
+		await this.createSubscriptionForm.saveSubscription(true);
+		if (!this.createSubscriptionForm.createdSubscription) {
+			this.setupError = 'The endpoint exists, but setup could not create its subscription. Select Save and Proceed to retry.';
 		}
 	}
 }
