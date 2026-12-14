@@ -88,7 +88,25 @@ func (c *Converter) ExtractWebhooks() (*Collection, error) {
 		Webhooks: make(map[string]*Webhook),
 	}
 
-	// Try the official webhooks field first (OpenAPI 3.1)
+	// OpenAPI 3.1 webhooks are parsed into typed path items by kin-openapi.
+	for name, item := range c.doc.Webhooks {
+		if item == nil || item.Post == nil || item.Post.RequestBody == nil ||
+			item.Post.RequestBody.Value == nil {
+			continue
+		}
+		media := item.Post.RequestBody.Value.Content["application/json"]
+		if media == nil || media.Schema == nil || media.Schema.Value == nil {
+			continue
+		}
+		schema := *media.Schema.Value
+		if media.Example != nil {
+			schema.Example = media.Example
+		}
+		collection.Webhooks[name] = &Webhook{
+			Name: name, Description: item.Post.Description, Schema: &schema,
+		}
+	}
+
 	if c.doc.Extensions != nil {
 		// Try both webhooks and x-webhooks
 		for _, key := range []string{"webhooks", "x-webhooks"} {
@@ -96,6 +114,9 @@ func (c *Converter) ExtractWebhooks() (*Collection, error) {
 				webhooksMap, ok := webhooksExt.(map[string]interface{})
 				if ok {
 					for name, pathItemRaw := range webhooksMap {
+						if _, exists := collection.Webhooks[name]; exists {
+							continue
+						}
 						webhook, err := c.extractWebhook(pathItemRaw)
 						if err == nil {
 							webhook.Name = name
