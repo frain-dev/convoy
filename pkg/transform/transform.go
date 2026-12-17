@@ -16,13 +16,21 @@ var ErrFunctionNotFound = errors.New("the transform function is not found, pleas
 var ErrMaxExecutionTimeElapsed = errors.New("script execution time elapsed 10 seconds")
 
 type Transformer struct {
-	rt *goja.Runtime
+	rt       *goja.Runtime
+	deadline time.Duration
 }
 
 func NewTransformer() *Transformer {
 	r := goja.New()
 	r.SetFieldNameMapper(goja.TagFieldNameMapper("json", true))
-	return &Transformer{rt: r}
+	return &Transformer{rt: r, deadline: deadline}
+}
+
+func (t *Transformer) executionDeadline() time.Duration {
+	if t.deadline > 0 {
+		return t.deadline
+	}
+	return deadline
 }
 
 const url = "https://underscorejs.org/underscore-min.js"
@@ -49,11 +57,12 @@ func (t *Transformer) TransformUsingUnderscoreJs(function string, payload interf
 		return nil, []string{}, err
 	}
 
-	time.AfterFunc(deadline, func() {
+	timer := time.AfterFunc(t.executionDeadline(), func() {
 		t.rt.Interrupt(ErrMaxExecutionTimeElapsed)
 	})
 
 	_, err = t.rt.RunString(string(data))
+	timer.Stop()
 	if err != nil {
 		return nil, []string{}, err
 	}
@@ -75,9 +84,10 @@ func (t *Transformer) RunStringUnsafe(function string, payload interface{}) (int
 		return nil, []string{}, err
 	}
 
-	time.AfterFunc(deadline, func() {
+	timer := time.AfterFunc(t.executionDeadline(), func() {
 		t.rt.Interrupt(ErrMaxExecutionTimeElapsed)
 	})
+	defer timer.Stop()
 
 	value, err := t.rt.RunString(function)
 	if err != nil {
@@ -100,11 +110,12 @@ func (t *Transformer) Transform(function string, payload interface{}) (interface
 
 	console.Enable(t.rt)
 
-	time.AfterFunc(deadline, func() {
+	compileTimer := time.AfterFunc(t.executionDeadline(), func() {
 		t.rt.Interrupt(ErrMaxExecutionTimeElapsed)
 	})
 
 	_, err := t.rt.RunString(function)
+	compileTimer.Stop()
 	if err != nil {
 		return nil, []string{}, err
 	}
@@ -120,9 +131,10 @@ func (t *Transformer) Transform(function string, payload interface{}) (interface
 		return nil, []string{}, err
 	}
 
-	time.AfterFunc(deadline, func() {
+	execTimer := time.AfterFunc(t.executionDeadline(), func() {
 		t.rt.Interrupt(ErrMaxExecutionTimeElapsed)
 	})
+	defer execTimer.Stop()
 
 	value, err := transform(payload)
 	if err != nil {
