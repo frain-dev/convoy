@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"time"
 
@@ -101,15 +102,20 @@ func (k *Kafka) dialer() (*kafka.Dialer, error) {
 }
 
 func (k *Kafka) Verify() error {
+	if k.Cfg == nil || len(k.Cfg.Brokers) == 0 {
+		return errors.New("at least one kafka broker is required")
+	}
+
 	dialer, err := k.dialer()
 	if err != nil {
 		return err
 	}
 
-	_, err = dialer.DialContext(context.Background(), "tcp", k.Cfg.Brokers[0])
+	conn, err := dialer.DialContext(context.Background(), "tcp", k.Cfg.Brokers[0])
 	if err != nil {
 		return err
 	}
+	defer conn.Close()
 
 	return nil
 }
