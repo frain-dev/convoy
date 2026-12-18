@@ -36,6 +36,13 @@ func TestContentTypeConverters(t *testing.T) {
 			expected:    "key=value&null_key=",
 			contentType: "application/x-www-form-urlencoded",
 		},
+		{
+			name:        "Form URL encoded converter preserves number precision",
+			converter:   FormURLEncodedConverter{},
+			input:       json.RawMessage(`{"amount": 19.99, "id": 9007199254740993, "items": [{"id": 9007199254740993}], "rate": 0.5}`),
+			expected:    "amount=19.99&id=9007199254740993&items=%5B%7B%22id%22%3A9007199254740993%7D%5D&rate=0.5",
+			contentType: "application/x-www-form-urlencoded",
+		},
 	}
 
 	for _, tt := range tests {
