@@ -41,6 +41,15 @@ jobs:
       - name: Checkout Code
         if: ${{ needs.changes.outputs.has_backend != 'false' }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          # The linter needs merge_group.base_sha for changed-line filtering.
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+
+      - name: Verify merge queue lint baseline
+        if: ${{ github.event_name == 'merge_group' && needs.changes.outputs.has_backend != 'false' }}
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: git cat-file -e "${BASE_SHA:?Missing merge-group base SHA}^{commit}"
 
       - name: golangci-lint
         if: ${{ needs.changes.outputs.has_backend != 'false' }}
