@@ -70,8 +70,15 @@ type FormURLEncodedConverter struct{}
 
 func (f FormURLEncodedConverter) Convert(jsonData json.RawMessage) ([]byte, error) {
 	var data map[string]interface{}
-	if err := json.Unmarshal(jsonData, &data); err != nil {
+	// Keep numbers as json.Number: float64 loses integer precision above 2^53.
+	decoder := json.NewDecoder(bytes.NewReader(jsonData))
+	decoder.UseNumber()
+	if err := decoder.Decode(&data); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal JSON data: %w", err)
+	}
+	// Decode stops after the first value, so reject anything that follows it.
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("failed to unmarshal JSON data: unexpected data after top-level value")
 	}
 
 	values := url.Values{}
@@ -79,8 +86,8 @@ func (f FormURLEncodedConverter) Convert(jsonData json.RawMessage) ([]byte, erro
 		switch v := value.(type) {
 		case string:
 			values.Set(key, v)
-		case float64:
-			values.Set(key, fmt.Sprintf("%.0f", v))
+		case json.Number:
+			values.Set(key, v.String())
 		case bool:
 			values.Set(key, fmt.Sprintf("%t", v))
 		case nil:
