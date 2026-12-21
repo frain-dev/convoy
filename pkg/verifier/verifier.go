@@ -149,13 +149,12 @@ func (baV *BasicAuthVerifier) VerifyRequest(r *http.Request, payload []byte) err
 		return ErrInvalidHeaderStructure
 	}
 
-	creds := strings.Split(string(credentials), ":")
-
-	if len(creds) != 2 {
+	username, password, ok := strings.Cut(string(credentials), ":")
+	if !ok {
 		return ErrInvalidAuthLength
 	}
 
-	if creds[0] != baV.username || creds[1] != baV.password {
+	if username != baV.username || password != baV.password {
 		return ErrAuthHeader
 	}
 

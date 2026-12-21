@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"net/http"
 	"strings"
@@ -271,6 +272,38 @@ func Test_BasicAuthVerifier_VerifyRequest(t *testing.T) {
 				return req
 			},
 			expectedError: ErrAuthHeader,
+		},
+		"password_with_colon": {
+			opts: map[string]string{
+				"username": "convoy-ingester",
+				"password": "convoy:password:123",
+			},
+			payload: []byte(`Test Payload Body`),
+			requestFn: func(t *testing.T, c map[string]string) *http.Request {
+				req, err := http.NewRequest("POST", "URL", strings.NewReader(``))
+				require.NoError(t, err)
+
+				req.SetBasicAuth(c["username"], c["password"])
+
+				return req
+			},
+			expectedError: nil,
+		},
+		"missing_colon_in_credentials": {
+			opts: map[string]string{
+				"username": "convoy-ingester",
+				"password": "convoy-password",
+			},
+			payload: []byte(`Test Payload Body`),
+			requestFn: func(t *testing.T, c map[string]string) *http.Request {
+				req, err := http.NewRequest("POST", "URL", strings.NewReader(``))
+				require.NoError(t, err)
+
+				req.Header.Add("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("convoy-ingester")))
+
+				return req
+			},
+			expectedError: ErrInvalidAuthLength,
 		},
 	}
 
