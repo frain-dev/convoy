@@ -1583,6 +1583,21 @@ func (mr *MockOrganisationMemberRepositoryMockRecorder) IsFirstInstanceAdmin(ctx
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsFirstInstanceAdmin", reflect.TypeOf((*MockOrganisationMemberRepository)(nil).IsFirstInstanceAdmin), ctx, userID)
 }
 
+// IsSoleOrganisationAdmin mocks base method.
+func (m *MockOrganisationMemberRepository) IsSoleOrganisationAdmin(ctx context.Context, userID string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsSoleOrganisationAdmin", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsSoleOrganisationAdmin indicates an expected call of IsSoleOrganisationAdmin.
+func (mr *MockOrganisationMemberRepositoryMockRecorder) IsSoleOrganisationAdmin(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsSoleOrganisationAdmin", reflect.TypeOf((*MockOrganisationMemberRepository)(nil).IsSoleOrganisationAdmin), ctx, userID)
+}
+
 // LoadOrganisationMembersPaged mocks base method.
 func (m *MockOrganisationMemberRepository) LoadOrganisationMembersPaged(ctx context.Context, organisationID, userID string, pageable datastore.Pageable) ([]*datastore.OrganisationMember, datastore.PaginationData, error) {
 	m.ctrl.T.Helper()

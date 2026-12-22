@@ -252,6 +252,29 @@ func (s *Service) FetchInstanceAdminByUserID(ctx context.Context, userID string)
 	return member, nil
 }
 
+// IsSoleOrganisationAdmin reads the scope and membership from one database snapshot.
+// A disabled organisation still counts toward scope but cannot grant access.
+func (s *Service) IsSoleOrganisationAdmin(ctx context.Context, userID string) (bool, error) {
+	var allowed bool
+	err := s.db.QueryRow(ctx, `WITH organisations AS (
+    SELECT id, disabled_at
+    FROM convoy.organisations
+    WHERE deleted_at IS NULL
+    LIMIT 2
+)
+SELECT EXISTS (
+    SELECT 1
+    FROM organisations org
+    JOIN convoy.organisation_members member ON member.organisation_id = org.id
+    WHERE (SELECT count(*) FROM organisations) = 1
+        AND org.disabled_at IS NULL
+        AND member.user_id = $1
+        AND member.role_type = 'organisation_admin'
+        AND member.deleted_at IS NULL
+) AS is_admin;`, userID).Scan(&allowed)
+	return allowed, err
+}
+
 // FetchAnyOrganisationAdminByUserID retrieves any organisation admin by user ID
 func (s *Service) FetchAnyOrganisationAdminByUserID(ctx context.Context, userID string) (*datastore.OrganisationMember, error) {
 	row, err := s.repo.FetchAnyOrganisationAdminByUserID(ctx, common.StringToPgText(userID))
