@@ -3,6 +3,7 @@ package keys
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -199,4 +200,33 @@ func TestHCPVaultKeyManagerEdgeCases(t *testing.T) {
 		assert.NotNil(t, err)
 		assert.Contains(t, err.Error(), "unknown error")
 	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHCPVaultRequestsHaveATimeout(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	deadlines := map[string]bool{}
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		_, deadlines[r.URL.Host] = r.Context().Deadline()
+		body := `{"access_token": "token", "expires_in": 3600}`
+		if r.Method == http.MethodGet {
+			body = `{"secret": {"static_version": {"value": "mock-key"}}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	h := NewHCPVaultKeyManager("client", "secret", "org", "project", "app", "name")
+	key, err := h.GetHCPSecretKey()
+
+	assert.NoError(t, err)
+	assert.Equal(t, "mock-key", key)
+	assert.Equal(t, map[string]bool{
+		"auth.idp.hashicorp.com":  true,
+		"api.cloud.hashicorp.com": true,
+	}, deadlines)
 }
