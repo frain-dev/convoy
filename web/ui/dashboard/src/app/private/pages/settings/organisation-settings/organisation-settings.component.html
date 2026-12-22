@@ -40,16 +40,19 @@
     <!-- SSO card -->
     <div class="bg-white-100 border border-new.border rounded-16px p-24px">
       <h3 class="font-heading font-semibold text-[16px] leading-[24px] text-new.text-primary">Configure SSO</h3>
-      <p class="font-body font-normal text-[13px] leading-normal text-new.text-secondary mt-2px mb-20px">Set up or manage Single Sign-On for your organisation.</p>
-      <button
-        type="button"
-        convoy-permission="Organisations|MANAGE"
-        class="px-16px py-10px rounded-full bg-new.surface-muted font-body font-medium text-[14px] leading-[16px] text-new.text-primary transition-all hover:opacity-80 disabled:opacity-50"
-        [disabled]="configuringSSO"
-        (click)="configureSSO()"
-        >
-        {{ configuringSSO ? 'Opening…' : 'Configure SSO' }}
-      </button>
+      <p class="font-body font-normal text-[13px] leading-normal text-new.text-secondary mt-2px mb-20px">Set up or manage Single Sign-On for this instance.</p>
+      @if (canConfigureSSO) {
+        <button
+          type="button"
+          class="px-16px py-10px rounded-full bg-new.surface-muted font-body font-medium text-[14px] leading-[16px] text-new.text-primary transition-all hover:opacity-80 disabled:opacity-50"
+          [disabled]="configuringSSO"
+          (click)="configureSSO()"
+          >
+          {{ configuringSSO ? 'Opening…' : 'Configure SSO' }}
+        </button>
+      } @else {
+        <p class="font-body text-[13px] text-new.text-secondary">You don’t have permission to configure Single Sign-On for this instance.</p>
+      }
       @if (isCloudBilling) {
         <div class="mt-20px pt-20px border-t border-new.border">
           <p class="font-body font-normal text-[13px] leading-normal text-new.text-secondary mb-8px">Workspace slug</p>

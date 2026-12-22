@@ -25,6 +25,7 @@ export class OrganisationSettingsComponent implements OnInit {
 	isEditingOrganisation = false;
 	isDeletingOrganisation = false;
 	configuringSSO = false;
+	canConfigureSSO = false;
 	isCloudBilling = false;
 	/** True when this org's license has enterprise_sso; false or null when not or unknown. */
 	orgHasEnterpriseSSO: boolean | null = null;
@@ -95,10 +96,14 @@ export class OrganisationSettingsComponent implements OnInit {
 
 	/** SSO availability is instance-scoped (deployment license), not per-org plan. */
 	private loadOrgLicenseForSSO() {
-		this.licenseService.hasEnterpriseSSO().then((has) => (this.orgHasEnterpriseSSO = has));
+		this.licenseService.hasEnterpriseSSO().then(async (has) => {
+			this.orgHasEnterpriseSSO = has;
+			this.canConfigureSSO = has && (await this.settingService.canConfigureSSO().catch(() => false));
+		});
 	}
 
 	async configureSSO() {
+		if (!this.canConfigureSSO) return;
 		this.configuringSSO = true;
 		try {
 			// Admin portal accepts an origin only. The settings path is rejected.

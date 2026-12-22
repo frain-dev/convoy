@@ -154,6 +154,15 @@ export class SettingsService {
 		});
 	}
 
+	async canConfigureSSO(): Promise<boolean> {
+		const response = await this.http.request({
+			url: '/saml/admin-portal/access',
+			method: 'get',
+			hideNotification: true
+		});
+		return response?.data?.allowed === true;
+	}
+
 	getSSOAdminPortal(returnUrl: string): Promise<HTTP_RESPONSE> {
 		return new Promise(async (resolve, reject) => {
 			try {

@@ -347,7 +347,7 @@ func (a *ApplicationHandler) mountControlPlaneRoutes(router chi.Router, handler 
 		ssoRouter.Use(middleware.RequireValidEnterpriseSSOLicense(handler.A.Licenser, handler.A.Logger))
 		ssoRouter.Get("/callback", handler.RedeemSSOCallback)
 		// Admin portal mints an SSO config link that can rewrite SAML IdP metadata.
-		// RequireAuth here; handler also enforces organisation/instance admin.
+		// RequireAuth here; handler also enforces license-wide setup access.
 		ssoRouter.With(middleware.RequireAuth(handler.A.Logger)).Post("/admin-portal", handler.GetSSOAdminPortal)
 	})
 
@@ -543,6 +543,7 @@ func (a *ApplicationHandler) mountControlPlaneRoutes(router chi.Router, handler 
 		uiRouter.Route("/saml", func(samlRouter chi.Router) {
 			samlRouter.Use(middleware.RequireValidEnterpriseSSOLicense(handler.A.Licenser, handler.A.Logger))
 			samlRouter.Get("/login", handler.RedeemSSOCallback)
+			samlRouter.With(middleware.RequireAuth(handler.A.Logger)).Get("/admin-portal/access", handler.GetSSOAdminPortalAccess)
 			samlRouter.Post("/admin-portal", handler.GetSSOAdminPortal)
 		})
 

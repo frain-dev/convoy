@@ -11,7 +11,7 @@ import (
 	"github.com/go-chi/render"
 
 	"github.com/frain-dev/convoy/api/models"
-	"github.com/frain-dev/convoy/api/policies"
+	"github.com/frain-dev/convoy/auth"
 	"github.com/frain-dev/convoy/auth/realm/jwt"
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
@@ -152,11 +152,14 @@ type adminPortalRequest struct {
 }
 
 func (h *Handler) GetSSOAdminPortal(w http.ResponseWriter, r *http.Request) {
-	// Failure policy: fail closed. Unauthenticated callers are rejected by
-	// RequireAuth on /sso/admin-portal and /ui/saml/admin-portal; non-admins
-	// are rejected here so an SSO admin portal link that can rewrite SAML IdP
-	// metadata is never minted for a low-privilege session.
-	if !h.requireSSOAdminPortalAccess(w, r) {
+	user, userErr := h.retrieveUser(r)
+	if userErr != nil || user == nil || user.UID == "" {
+		_ = render.Render(w, r, util.NewErrorResponse("unauthorized", http.StatusUnauthorized))
+		return
+	}
+	if !h.canConfigureSSO(r.Context(), user.UID) {
+		message := "instance admin or sole self-hosted organisation admin access required"
+		_ = render.Render(w, r, util.NewErrorResponse(message, http.StatusForbidden))
 		return
 	}
 
@@ -227,45 +230,34 @@ func (h *Handler) GetSSOAdminPortal(w http.ResponseWriter, r *http.Request) {
 	_ = render.Render(w, r, util.NewServerResponse("Admin portal URL generated", data, http.StatusOK))
 }
 
-// requireSSOAdminPortalAccess allows instance admins and organisation admins only.
-// Matches the dashboard Configure SSO button (Organisations|MANAGE). The UI call
-// often omits X-Organisation-Id, so any organisation-admin membership is accepted
-// when no org header is present (same cooperative self-hosted model as billing).
-func (h *Handler) requireSSOAdminPortalAccess(w http.ResponseWriter, r *http.Request) bool {
+// GetSSOAdminPortalAccess lets the dashboard use the same decision as portal creation.
+func (h *Handler) GetSSOAdminPortalAccess(w http.ResponseWriter, r *http.Request) {
 	user, err := h.retrieveUser(r)
 	if err != nil || user == nil || user.UID == "" {
-		_ = render.Render(w, r, util.NewErrorResponse("Authentication required", http.StatusUnauthorized))
+		_ = render.Render(w, r, util.NewErrorResponse("unauthorized", http.StatusUnauthorized))
+		return
+	}
+
+	data := map[string]bool{"allowed": h.canConfigureSSO(r.Context(), user.UID)}
+	_ = render.Render(w, r, util.NewServerResponse("Retrieved SSO setup access", data, http.StatusOK))
+}
+
+// SSO setup is license-wide. Only a licensed single-organisation self-hosted
+// install can delegate that operation to its sole live organisation's admin.
+func (h *Handler) canConfigureSSO(ctx context.Context, userID string) bool {
+	members := h.A.OrgMemberRepo
+	member, err := members.FetchInstanceAdminByUserID(ctx, userID)
+	if err == nil {
+		return member != nil && member.Role.Type == auth.RoleInstanceAdmin
+	}
+	if !errors.Is(err, datastore.ErrOrgMemberNotFound) ||
+		h.A.Cfg.BillingMode(h.A.Cfg.LicenseKey) != config.BillingModeLicensedSelfHosted {
 		return false
 	}
 
-	memberRepo := organisation_members.New(h.A.Logger, h.A.DB)
-	if _, err = memberRepo.FetchInstanceAdminByUserID(r.Context(), user.UID); err == nil {
-		return true
-	}
-
-	orgID := strings.TrimSpace(r.Header.Get(headerOrganisationID))
-	if orgID == "" {
-		orgID = strings.TrimSpace(r.URL.Query().Get("orgID"))
-	}
-	if orgID != "" {
-		org, fetchErr := organisations.New(h.A.Logger, h.A.DB).FetchOrganisationByID(r.Context(), orgID)
-		if fetchErr != nil || org == nil {
-			_ = render.Render(w, r, util.NewErrorResponse("organisation not found", http.StatusNotFound))
-			return false
-		}
-		if authErr := h.A.Authz.Authorize(r.Context(), string(policies.PermissionOrganisationManage), org); authErr != nil {
-			_ = render.Render(w, r, util.NewErrorResponse("Unauthorized: organisation admin access required to manage SSO", http.StatusForbidden))
-			return false
-		}
-		return true
-	}
-
-	if _, err = memberRepo.FetchAnyOrganisationAdminByUserID(r.Context(), user.UID); err == nil {
-		return true
-	}
-
-	_ = render.Render(w, r, util.NewErrorResponse("Unauthorized: organisation admin access required to manage SSO", http.StatusForbidden))
-	return false
+	// Scope and membership must be checked in the same database snapshot.
+	allowed, err := members.IsSoleOrganisationAdmin(ctx, userID)
+	return err == nil && allowed
 }
 
 func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {

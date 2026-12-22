@@ -195,6 +195,7 @@ type OrganisationMemberRepository interface {
 	FetchOrganisationMemberByUserID(ctx context.Context, userID string, organisationID string) (*OrganisationMember, error)
 	FetchInstanceAdminByUserID(ctx context.Context, userID string) (*OrganisationMember, error)
 	FetchAnyOrganisationAdminByUserID(ctx context.Context, userID string) (*OrganisationMember, error)
+	IsSoleOrganisationAdmin(ctx context.Context, userID string) (bool, error)
 	CountInstanceAdminUsers(ctx context.Context) (int64, error)
 	CountOrganisationAdminUsers(ctx context.Context) (int64, error)
 	HasInstanceAdminAccess(ctx context.Context, userID string) (bool, error)
