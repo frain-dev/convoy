@@ -138,6 +138,8 @@ func (h *Handler) CreateEndpointEvent(w http.ResponseWriter, r *http.Request) {
 	err = h.A.Queue.Write(r.Context(), convoy.CreateEventProcessor, convoy.CreateEventQueue, job)
 	if err != nil {
 		h.A.Logger.ErrorContext(r.Context(), fmt.Sprintf("Error occurred sending new event to the queue %s", err))
+		_ = render.Render(w, r, util.NewErrorResponse("failed to queue event", http.StatusInternalServerError))
+		return
 	}
 
 	_ = render.Render(w, r, util.NewServerResponse("Event queued successfully", models.NewEventQueuedResponse(id, newMessage.EventType, newMessage.IdempotencyKey), http.StatusCreated))
