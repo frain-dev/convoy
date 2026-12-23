@@ -1,5 +1,17 @@
 # Convoy Changes
 
+## 26.11.1
+
+### Bug Fixes
+
+- fix(controlplane): harden HTTPS validation and refresh runtime dependencies (#2920)
+- fix(dashboard): make project onboarding reliable (#2921)
+- fix(net): keep number precision in form-urlencoded webhook bodies (#2925)
+- fix(dataplane): allow colons in Basic Auth passwords (#2926)
+- fix(dataplane): escape Redis credentials when building the DSN (#2916)
+- fix(controlplane): align project access checks and OAuth diagnostics (#2919)
+- fix(controlplane): require instance administrator privileges for instance-wide SSO setup on multi-organisation deployments (#2933)
+
 ## 26.7.3
 
 ### Breaking Changes
