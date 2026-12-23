@@ -1,5 +1,11 @@
 # Convoy Changes
 
+## 26.11.1
+
+### Bug Fixes
+
+- fix(controlplane): require instance administrator privileges for instance-wide SSO setup on multi-organisation deployments (#2933)
+
 ## 26.7.3
 
 ### Breaking Changes
