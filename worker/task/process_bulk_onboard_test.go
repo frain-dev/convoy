@@ -1,6 +1,7 @@
 package task
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -63,5 +64,27 @@ func TestValidateOnboardItemURL(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+func TestInvalidOnboardURLLogMessage_NoSecrets(t *testing.T) {
+	secrets := []string{"user", "s3cr3t", "token-path", "apikey", "frag"}
+	urls := []string{
+		"http://user:s3cr3t@example.com/token-path?key=apikey#frag",
+		"ftp://user:s3cr3t@example.com/token-path?key=apikey#frag",
+		"https://user:s3cr3t@exa mple.com/token-path?key=apikey#frag",
+		"https://user:s3cr3t@example.com/%zz/token-path?key=apikey",
+		"://user:s3cr3t@/token-path?key=apikey",
+	}
+	project := &datastore.Project{Config: &datastore.ProjectConfig{SSL: &datastore.SSLConfiguration{EnforceSecureEndpoints: true}}}
+
+	for _, u := range urls {
+		err := validateOnboardItemURL(u, project)
+		require.Error(t, err, u)
+
+		msg := invalidOnboardURLLogMessage(u, err)
+		for _, s := range secrets {
+			require.False(t, strings.Contains(msg, s), "log message %q leaks %q", msg, s)
+		}
 	}
 }
