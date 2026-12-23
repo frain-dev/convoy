@@ -2,13 +2,16 @@ package middleware
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/frain-dev/convoy"
+	"github.com/frain-dev/convoy/auth"
 	"github.com/frain-dev/convoy/datastore"
 )
 
@@ -151,6 +154,66 @@ func TestHeaderFields(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := headerFields(tt.input)
 			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestGetAuthFromRequestBasicAuthPasswordWithColons(t *testing.T) {
+	tests := []struct {
+		name        string
+		credentials string
+		expected    *auth.Credential
+		expectErr   bool
+	}{
+		{
+			name:        "password with a colon",
+			credentials: "user:pass:word",
+			expected: &auth.Credential{
+				Type:     auth.CredentialTypeBasic,
+				Username: "user",
+				Password: "pass:word",
+			},
+		},
+		{
+			name:        "password with multiple colons",
+			credentials: "user:p:a:s:s",
+			expected: &auth.Credential{
+				Type:     auth.CredentialTypeBasic,
+				Username: "user",
+				Password: "p:a:s:s",
+			},
+		},
+		{
+			name:        "password without colons",
+			credentials: "user:pass",
+			expected: &auth.Credential{
+				Type:     auth.CredentialTypeBasic,
+				Username: "user",
+				Password: "pass",
+			},
+		},
+		{
+			name:        "no colon",
+			credentials: "user",
+			expectErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, "/", nil)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(tt.credentials)))
+
+			cred, err := GetAuthFromRequest(req)
+			if tt.expectErr {
+				require.Error(t, err)
+				assert.Nil(t, cred)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, cred)
 		})
 	}
 }
