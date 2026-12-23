@@ -25,6 +25,10 @@ import (
 	"github.com/frain-dev/convoy/util"
 )
 
+// googleJWKSClient fetches Google's signing keys. http.Get has no timeout, so a
+// stalled connection would hold the sign-in request open indefinitely.
+var googleJWKSClient = &http.Client{Timeout: 30 * time.Second}
+
 type GoogleOAuthService struct {
 	UserRepo      datastore.UserRepository
 	OrgRepo       datastore.OrganisationRepository
@@ -285,7 +289,7 @@ func (g *GoogleOAuthService) fetchGoogleJWKS() (*GoogleJWKS, error) {
 	// Google's JWKS endpoint
 	jwksURL := "https://www.googleapis.com/oauth2/v3/certs"
 
-	resp, err := http.Get(jwksURL)
+	resp, err := googleJWKSClient.Get(jwksURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch JWKS: %w", err)
 	}

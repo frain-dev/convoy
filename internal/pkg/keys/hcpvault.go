@@ -21,8 +21,12 @@ import (
 
 // otelHTTPClient returns a baseline http.Client whose transport is wrapped
 // with otelhttp so outbound HCP Vault calls participate in the active trace.
+// The timeout keeps a stalled HCP endpoint from blocking the caller forever.
 func otelHTTPClient() *http.Client {
-	return &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}
+	return &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
+	}
 }
 
 const RedisCacheKey = "HCPVaultRedisKey"
@@ -87,7 +91,7 @@ func (e *APIError) Error() string {
 // fetchNewToken fetches a new OAuth token from HCP Vault.
 func (k *HCPVaultKeyManager) fetchNewToken() error {
 	url := "https://auth.idp.hashicorp.com/oauth/token"
-	resp, err := http.PostForm(url, map[string][]string{
+	resp, err := otelHTTPClient().PostForm(url, map[string][]string{
 		"grant_type":    {"client_credentials"},
 		"client_id":     {k.ClientID},
 		"client_secret": {k.ClientSecret},
