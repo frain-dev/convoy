@@ -146,3 +146,16 @@ func TestConfiguredIdentityChangesWithStoreButNotCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, first.stores[0].ID, replaced.stores[0].ID)
 }
+
+func TestStoreIDPreservesUnixSocketPathCase(t *testing.T) {
+	cfg := config.Configuration{
+		Database: config.DatabaseConfiguration{Scheme: "postgres", Host: "/run/PG", Port: 5432},
+		Redis:    config.RedisConfiguration{Scheme: "unix", Host: "/run/Redis.sock"},
+	}
+	other := cfg
+	other.Database.Host = "/run/pg"
+	other.Redis.Host = "/run/redis.sock"
+	for _, provider := range []string{"postgres", "redis"} {
+		require.NotEqual(t, StoreID(cfg, provider), StoreID(other, provider), provider)
+	}
+}
