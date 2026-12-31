@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -909,6 +910,14 @@ func (q *recordingQueuer) Options() convoyqueue.QueueOptions {
 	return q.opts
 }
 
+type failingQueuer struct {
+	convoyqueue.Queuer
+}
+
+func (q failingQueuer) Write(context.Context, convoy.TaskName, convoy.QueueName, *convoyqueue.Job) error {
+	return errors.New("queue unreachable")
+}
+
 type transformationsDisabledLicenser struct {
 	license.Licenser
 }
@@ -1122,6 +1131,28 @@ func (s *PublicEventIntegrationTestSuite) Test_CreateEndpointEvent_RejectsAppIDW
 	require.Equal(s.T(), http.StatusBadRequest, w.Code)
 	require.Contains(s.T(), w.Body.String(), "app ID has no configured endpoints")
 	require.Empty(s.T(), recorder.jobs)
+}
+
+func (s *PublicEventIntegrationTestSuite) Test_CreateEndpointEvent_QueueWriteFails() {
+	endpointID := ulid.Make().String()
+	_, err := testdb.SeedEndpoint(s.ConvoyApp.A.DB, s.DefaultProject, endpointID, "", "", false, datastore.ActiveEndpointStatus)
+	require.NoError(s.T(), err)
+
+	originalQueue := s.ConvoyApp.A.Queue
+	s.ConvoyApp.A.Queue = failingQueuer{originalQueue}
+	defer func() { s.ConvoyApp.A.Queue = originalQueue }()
+
+	body := serialize(`{"endpoint_id": "%s", "event_type":"*", "data":{"level":"test"}}`, endpointID)
+	url := fmt.Sprintf("/api/v1/projects/%s/events", s.DefaultProject.UID)
+	req := createRequest(http.MethodPost, url, s.APIKey, body)
+	w := httptest.NewRecorder()
+
+	// Act.
+	s.Router.ServeHTTP(w, req)
+
+	// Assert.
+	require.Equal(s.T(), http.StatusInternalServerError, w.Code)
+	require.Contains(s.T(), w.Body.String(), "failed to queue event")
 }
 
 func (s *PublicEventIntegrationTestSuite) Test_CreateEndpointEvent_UsesAPIKeyProjectWhenURLProjectDiffers() {
