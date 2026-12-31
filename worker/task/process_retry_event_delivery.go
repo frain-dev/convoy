@@ -23,6 +23,7 @@ import (
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/pkg/signature"
 	"github.com/frain-dev/convoy/retrystrategies"
+	"github.com/frain-dev/convoy/util"
 )
 
 var (
@@ -117,7 +118,7 @@ func ProcessRetryEventDelivery(deps EventDeliveryProcessorDeps) func(context.Con
 
 		err = deps.RateLimiter.AllowWithDuration(ctx, endpoint.UID, endpoint.RateLimit, int(endpoint.RateLimitDuration))
 		if err != nil {
-			deps.Logger.DebugContext(ctx, fmt.Sprintf("too many events to %s, limit of %v reqs/%v has been reached", endpoint.Url, endpoint.RateLimit, time.Duration(endpoint.RateLimitDuration)*time.Second), "event_delivery_id", data.EventDeliveryID, "error", err)
+			deps.Logger.DebugContext(ctx, fmt.Sprintf("too many events to %s, limit of %v reqs/%v has been reached", util.RedactURL(endpoint.Url), endpoint.RateLimit, time.Duration(endpoint.RateLimitDuration)*time.Second), "event_delivery_id", data.EventDeliveryID, "error", err)
 
 			tracer.AddEvent(ctx, tracer.EventEventRetryDeliveryRateLimited, attributes)
 			return &RateLimitError{Err: ErrRateLimit, delay: time.Duration(endpoint.RateLimitDuration) * time.Second}
@@ -168,7 +169,7 @@ func ProcessRetryEventDelivery(deps EventDeliveryProcessorDeps) func(context.Con
 		done := true
 
 		if eventDelivery.Status == datastore.SuccessEventStatus {
-			deps.Logger.DebugContext(ctx, fmt.Sprintf("endpoint %s already merged with message %s\n", endpoint.Url, eventDelivery.UID))
+			deps.Logger.DebugContext(ctx, fmt.Sprintf("endpoint %s already merged with message %s\n", util.RedactURL(endpoint.Url), eventDelivery.UID))
 			tracer.AddEvent(ctx, tracer.EventEventRetryDeliverySuccess, attributes)
 			return nil
 		}
@@ -180,7 +181,7 @@ func ProcessRetryEventDelivery(deps EventDeliveryProcessorDeps) func(context.Con
 				return &EndpointError{Err: err, delay: defaultEventDelay}
 			}
 
-			deps.Logger.DebugContext(ctx, fmt.Sprintf("endpoint %s is inactive, failing to send.", endpoint.Url))
+			deps.Logger.DebugContext(ctx, fmt.Sprintf("endpoint %s is inactive, failing to send.", util.RedactURL(endpoint.Url)))
 			tracer.AddEvent(ctx, tracer.EventEventRetryDeliveryDiscarded, attributes)
 			return nil
 		}

@@ -376,7 +376,7 @@ func (a *CreateEndpointService) ValidateEndpoint(ctx context.Context, project *d
 			OAuth2TokenGetter: oauth2TokenGetter,
 		})
 		if pingErr != nil {
-			a.Logger.ErrorContext(ctx, "failed to ping tls endpoint", "error", pingErr)
+			a.Logger.ErrorContext(ctx, "failed to ping tls endpoint", "error", util.RedactURLError(pingErr))
 			return "", fmt.Errorf("endpoint validation failed: %w", pingErr)
 		}
 	default:

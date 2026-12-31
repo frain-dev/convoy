@@ -219,7 +219,7 @@ func ProcessEventDelivery(deps EventDeliveryProcessorDeps) func(context.Context,
 
 		err = deps.RateLimiter.AllowWithDuration(ctx, endpoint.UID, endpoint.RateLimit, int(endpoint.RateLimitDuration))
 		if err != nil {
-			deps.Logger.DebugContext(ctx, "too many events, rate limit reached", "endpoint_url", endpoint.Url, "rate_limit", endpoint.RateLimit, "rate_limit_duration", time.Duration(endpoint.RateLimitDuration)*time.Second, "event_delivery_id", data.EventDeliveryID, "error", err)
+			deps.Logger.DebugContext(ctx, "too many events, rate limit reached", "endpoint_url", util.RedactURL(endpoint.Url), "rate_limit", endpoint.RateLimit, "rate_limit_duration", time.Duration(endpoint.RateLimitDuration)*time.Second, "event_delivery_id", data.EventDeliveryID, "error", err)
 
 			tracer.AddEvent(ctx, tracer.EventEventDeliveryError, attributes)
 			return &RateLimitError{Err: ErrRateLimit, delay: time.Duration(endpoint.RateLimitDuration) * time.Second}
@@ -245,7 +245,7 @@ func ProcessEventDelivery(deps EventDeliveryProcessorDeps) func(context.Context,
 		done := true
 
 		if eventDelivery.Status == datastore.SuccessEventStatus {
-			deps.Logger.DebugContext(ctx, "endpoint already merged with message", "endpoint_url", endpoint.Url, "event_delivery_uid", eventDelivery.UID)
+			deps.Logger.DebugContext(ctx, "endpoint already merged with message", "endpoint_url", util.RedactURL(endpoint.Url), "event_delivery_uid", eventDelivery.UID)
 			tracer.AddEvent(ctx, tracer.EventEventDeliverySuccess, attributes)
 			return nil
 		}
@@ -257,7 +257,7 @@ func ProcessEventDelivery(deps EventDeliveryProcessorDeps) func(context.Context,
 				return &DeliveryError{Err: err}
 			}
 
-			deps.Logger.DebugContext(ctx, "endpoint is inactive, failing to send", "endpoint_url", endpoint.Url)
+			deps.Logger.DebugContext(ctx, "endpoint is inactive, failing to send", "endpoint_url", util.RedactURL(endpoint.Url))
 			tracer.AddEvent(ctx, tracer.EventEventDeliveryDiscarded, attributes)
 			return nil
 		}
