@@ -1,5 +1,15 @@
 # Convoy Changes
 
+## 26.11.2
+
+
+
+### Bug Fixes
+
+- fix: enforce project manage permission on project writes (#2907)
+- fix(release): use GitHub App tokens for SDK workflows (#2908)
+- fix(release): migrate OpenAPI CLI to mise GitHub backend (#2909)
+
 ## 26.11.1
 
 ### Bug Fixes
