@@ -500,16 +500,15 @@ func GetAuthFromRequest(r *http.Request) (*auth.Credential, error) {
 			return nil, errors.New("invalid credentials")
 		}
 
-		creds := strings.Split(string(credentials), ":")
-
-		if len(creds) != 2 {
+		username, password, ok := strings.Cut(string(credentials), ":")
+		if !ok {
 			return nil, errors.New("invalid basic credentials")
 		}
 
 		return &auth.Credential{
 			Type:     auth.CredentialTypeBasic,
-			Username: creds[0],
-			Password: creds[1],
+			Username: username,
+			Password: password,
 		}, nil
 	case auth.CredentialTypeAPIKey:
 		authToken := authInfo[1]
