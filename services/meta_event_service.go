@@ -3,12 +3,14 @@ package services
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/frain-dev/convoy"
 	"github.com/frain-dev/convoy/datastore"
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 	"github.com/frain-dev/convoy/worker/task"
 )
 
@@ -43,7 +45,8 @@ func (m *MetaEventService) Run(ctx context.Context, metaEvent *datastore.MetaEve
 		Payload: bytes,
 	})
 	if err != nil {
-		return fmt.Errorf("error occurred re-enqueing meta event - %s: %v", metaEvent.UID, err)
+		m.Logger.ErrorContext(ctx, "failed to write meta event to queue", "error", err)
+		return util.NewServiceError(http.StatusInternalServerError, fmt.Errorf("error occurred re-enqueing meta event - %s: %v", metaEvent.UID, err))
 	}
 
 	return nil
