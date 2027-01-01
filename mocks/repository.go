@@ -268,6 +268,20 @@ func (mr *MockEventDeliveryRepositoryMockRecorder) PartitionEventDeliveriesTable
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PartitionEventDeliveriesTable", reflect.TypeOf((*MockEventDeliveryRepository)(nil).PartitionEventDeliveriesTable), ctx)
 }
 
+// RestoreEventDeliveryStatus mocks base method.
+func (m *MockEventDeliveryRepository) RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, expected, status datastore.EventDeliveryStatus) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestoreEventDeliveryStatus", ctx, projectID, id, expected, status)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestoreEventDeliveryStatus indicates an expected call of RestoreEventDeliveryStatus.
+func (mr *MockEventDeliveryRepositoryMockRecorder) RestoreEventDeliveryStatus(ctx, projectID, id, expected, status any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestoreEventDeliveryStatus", reflect.TypeOf((*MockEventDeliveryRepository)(nil).RestoreEventDeliveryStatus), ctx, projectID, id, expected, status)
+}
+
 // UnPartitionEventDeliveriesTable mocks base method.
 func (m *MockEventDeliveryRepository) UnPartitionEventDeliveriesTable(ctx context.Context) error {
 	m.ctrl.T.Helper()
@@ -3376,6 +3390,20 @@ func (m *MockBatchRetryRepository) CreateBatchRetry(ctx context.Context, batchRe
 func (mr *MockBatchRetryRepositoryMockRecorder) CreateBatchRetry(ctx, batchRetry any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateBatchRetry", reflect.TypeOf((*MockBatchRetryRepository)(nil).CreateBatchRetry), ctx, batchRetry)
+}
+
+// FailPendingBatchRetry mocks base method.
+func (m *MockBatchRetryRepository) FailPendingBatchRetry(ctx context.Context, projectID, id, reason string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FailPendingBatchRetry", ctx, projectID, id, reason)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// FailPendingBatchRetry indicates an expected call of FailPendingBatchRetry.
+func (mr *MockBatchRetryRepositoryMockRecorder) FailPendingBatchRetry(ctx, projectID, id, reason any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FailPendingBatchRetry", reflect.TypeOf((*MockBatchRetryRepository)(nil).FailPendingBatchRetry), ctx, projectID, id, reason)
 }
 
 // FindActiveBatchRetry mocks base method.

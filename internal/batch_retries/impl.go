@@ -168,6 +168,25 @@ func (s *Service) UpdateBatchRetry(ctx context.Context, batchRetry *datastore.Ba
 	return nil
 }
 
+// FailPendingBatchRetry marks a batch retry as failed if it is still pending
+func (s *Service) FailPendingBatchRetry(ctx context.Context, projectID, id, reason string) error {
+	err := s.repo.FailPendingBatchRetry(ctx, repo.FailPendingBatchRetryParams{
+		Status:        common.StringToPgText(string(datastore.BatchRetryStatusFailed)),
+		Error:         common.StringToPgText(reason),
+		ID:            common.StringToPgText(id),
+		ProjectID:     common.StringToPgText(projectID),
+		PendingStatus: common.StringToPgText(string(datastore.BatchRetryStatusPending)),
+	})
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Error("failed to mark batch retry as failed", "error", err)
+		}
+		return util.NewServiceError(http.StatusInternalServerError, err)
+	}
+
+	return nil
+}
+
 // FindBatchRetryByID retrieves a batch retry by its ID
 func (s *Service) FindBatchRetryByID(ctx context.Context, id string) (*datastore.BatchRetry, error) {
 	row, err := s.repo.FindBatchRetryByID(ctx, common.StringToPgText(id))

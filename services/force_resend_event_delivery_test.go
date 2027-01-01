@@ -318,7 +318,7 @@ func TestEventService_requeueEventDelivery(t *testing.T) {
 				ed, _ := es.eventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
 				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus).
 					Times(1).Return(nil)
-				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.FailureEventStatus).
+				ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), gomock.Any(), "123", datastore.ScheduledEventStatus, datastore.FailureEventStatus).
 					Times(1).Return(nil)
 
 				eq, _ := es.queuer.(*mocks.MockQueuer)
@@ -380,7 +380,7 @@ func TestForceResendEventDeliveriesService_Run_QueueWriteFails(t *testing.T) {
 		es := setup(t, datastore.ActiveEndpointStatus)
 		ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
 		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus).Times(2)
-		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.SuccessEventStatus).Times(2)
+		ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus, datastore.SuccessEventStatus).Times(2)
 		es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			Times(2).Return(errors.New("queue down"))
 
@@ -397,7 +397,7 @@ func TestForceResendEventDeliveriesService_Run_QueueWriteFails(t *testing.T) {
 		es := setup(t, datastore.ActiveEndpointStatus)
 		ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
 		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus).Times(2)
-		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.SuccessEventStatus).Times(1)
+		ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus, datastore.SuccessEventStatus).Times(1)
 		q := es.Queue.(*mocks.MockQueuer)
 		gomock.InOrder(
 			q.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),

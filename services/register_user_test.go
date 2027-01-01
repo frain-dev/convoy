@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,6 +14,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideRegisterUserService(ctrl *gomock.Controller, t *testing.T, baseUrl string, loginUser *models.RegisterUser) *RegisterUserService {
@@ -249,4 +251,37 @@ func TestRegisterUserService_Run(t *testing.T) {
 			require.Equal(t, user.Email, tc.wantUser.Email)
 		})
 	}
+}
+
+func TestRegisterUserService_Run_QueueWriteFails(t *testing.T) {
+	require.NoError(t, config.LoadConfig("./testdata/basic-config.json"))
+
+	u := provideRegisterUserService(gomock.NewController(t), t, "localhost", &models.RegisterUser{
+		FirstName:        "test",
+		LastName:         "test",
+		Email:            "test@test.com",
+		Password:         "123456",
+		OrganisationName: "test",
+	})
+
+	u.ConfigRepo.(*mocks.MockConfigurationRepository).EXPECT().LoadConfiguration(gomock.Any()).
+		Return(&datastore.Configuration{UID: "12345", IsSignupEnabled: true}, nil)
+	u.UserRepo.(*mocks.MockUserRepository).EXPECT().CreateUser(gomock.Any(), gomock.Any()).Return(nil)
+	u.OrgRepo.(*mocks.MockOrganisationRepository).EXPECT().CreateOrganisation(gomock.Any(), gomock.Any()).Return(nil)
+	u.OrgMemberRepo.(*mocks.MockOrganisationMemberRepository).EXPECT().CreateOrganisationMember(gomock.Any(), gomock.Any()).Return(nil)
+
+	licenser := u.Licenser.(*mocks.MockLicenser)
+	licenser.EXPECT().CheckOrgLimit(gomock.Any()).Return(true, nil)
+	licenser.EXPECT().CheckUserLimit(gomock.Any()).Return(true, nil)
+	licenser.EXPECT().IsMultiUserMode(gomock.Any()).Return(true, nil)
+
+	u.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(errors.New("queue down"))
+
+	_, _, err := u.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue user verification email", se.Error())
 }

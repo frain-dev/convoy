@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,7 @@ import (
 	"github.com/frain-dev/convoy/api/models"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideUpdateUserService(ctrl *gomock.Controller, data *models.UpdateUser, user *datastore.User) *UpdateUserService {
@@ -186,4 +188,22 @@ func TestUpdateUserService_Run(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpdateUserService_Run_QueueWriteFails(t *testing.T) {
+	u := provideUpdateUserService(gomock.NewController(t),
+		&models.UpdateUser{FirstName: "test", LastName: "test", Email: "new@update.com"},
+		&datastore.User{UID: "123456", Email: "old@update.com", EmailVerified: true})
+
+	u.UserRepo.(*mocks.MockUserRepository).EXPECT().UpdateUser(gomock.Any(), gomock.Any()).Return(nil)
+	u.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(errors.New("queue down"))
+	u.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
+
+	_, err := u.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue user verification email", se.Error())
 }

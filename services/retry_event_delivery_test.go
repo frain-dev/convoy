@@ -262,8 +262,8 @@ func TestRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
 				return errors.New("queue down")
 			}),
 		// The previous status is restored even if the request is already cancelled.
-		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "abc", gomock.Any(), datastore.FailureEventStatus).
-			DoAndReturn(func(ctx context.Context, _ string, _ datastore.EventDelivery, _ datastore.EventDeliveryStatus) error {
+		ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), "abc", es.EventDelivery.UID, datastore.ScheduledEventStatus, datastore.FailureEventStatus).
+			DoAndReturn(func(ctx context.Context, _, _ string, _, _ datastore.EventDeliveryStatus) error {
 				return ctx.Err()
 			}),
 	)

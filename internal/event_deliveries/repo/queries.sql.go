@@ -1157,6 +1157,44 @@ func (q *Queries) LoadEventDeliveryIntervalsYearly(ctx context.Context, arg Load
 	return items, nil
 }
 
+const restoreEventDeliveryStatus = `-- name: RestoreEventDeliveryStatus :exec
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = $1, updated_at = NOW()
+    WHERE project_id = $2
+      AND id = $3
+      AND status = $4
+      AND deleted_at IS NULL
+    RETURNING created_at
+)
+INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+FROM updated
+WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+ON CONFLICT (day) DO NOTHING
+`
+
+type RestoreEventDeliveryStatusParams struct {
+	Status         pgtype.Text
+	ProjectID      pgtype.Text
+	ID             pgtype.Text
+	ExpectedStatus pgtype.Text
+}
+
+// Undoes the status change of a delivery that could not be requeued. It only
+// applies while the delivery still has the expected status, so it cannot
+// overwrite a newer update from the worker. Marks stale days the same way as
+// UpdateStatusOfEventDeliveries.
+func (q *Queries) RestoreEventDeliveryStatus(ctx context.Context, arg RestoreEventDeliveryStatusParams) error {
+	_, err := q.db.Exec(ctx, restoreEventDeliveryStatus,
+		arg.Status,
+		arg.ProjectID,
+		arg.ID,
+		arg.ExpectedStatus,
+	)
+	return err
+}
+
 const updateEventDeliveryMetadata = `-- name: UpdateEventDeliveryMetadata :exec
 WITH updated AS (
     UPDATE convoy.event_deliveries

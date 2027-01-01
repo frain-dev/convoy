@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -17,6 +18,7 @@ import (
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 type RegisterUserService struct {
@@ -136,7 +138,7 @@ func (u *RegisterUserService) Run(ctx context.Context) (*datastore.User, *jwt.To
 
 	err = sendUserVerificationEmail(ctx, u.BaseURL, user, u.Queue, u.Logger)
 	if err != nil {
-		return nil, nil, &ServiceError{ErrMsg: "failed to queue user verification email", Err: err}
+		return nil, nil, util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue user verification email"))
 	}
 
 	return user, &token, nil

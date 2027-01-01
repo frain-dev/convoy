@@ -15,6 +15,9 @@ type Querier interface {
 	// Batch Retry Repository SQLc Queries
 	// This file contains all SQL queries for batch retry operations
 	CreateBatchRetry(ctx context.Context, arg CreateBatchRetryParams) error
+	// Only applies while the record is still pending, so a job that reached the
+	// queue despite the write error keeps the progress saved by the worker.
+	FailPendingBatchRetry(ctx context.Context, arg FailPendingBatchRetryParams) error
 	FindActiveBatchRetry(ctx context.Context, arg FindActiveBatchRetryParams) (FindActiveBatchRetryRow, error)
 	FindBatchRetryByID(ctx context.Context, id pgtype.Text) (FindBatchRetryByIDRow, error)
 	UpdateBatchRetry(ctx context.Context, arg UpdateBatchRetryParams) (pgconn.CommandTag, error)

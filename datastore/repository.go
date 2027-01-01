@@ -21,6 +21,9 @@ type EventDeliveryRepository interface {
 	CountDeliveriesByStatus(ctx context.Context, projectID string, status EventDeliveryStatus, params SearchParams) (int64, error)
 	UpdateStatusOfEventDelivery(ctx context.Context, projectID string, eventDelivery EventDelivery, status EventDeliveryStatus) error
 	UpdateStatusOfEventDeliveries(ctx context.Context, projectID string, ids []string, status EventDeliveryStatus) error
+	// RestoreEventDeliveryStatus sets the status only if the delivery still has the
+	// expected one, so a newer update is never overwritten.
+	RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, expected, status EventDeliveryStatus) error
 	FindDiscardedEventDeliveries(ctx context.Context, projectID, deviceId string, params SearchParams) ([]EventDelivery, error)
 	FindStuckEventDeliveriesByStatus(ctx context.Context, status EventDeliveryStatus) ([]EventDelivery, error)
 	UpdateEventDeliveryMetadata(ctx context.Context, projectID string, eventDelivery *EventDelivery) error
@@ -343,6 +346,8 @@ type EventTypesRepository interface {
 type BatchRetryRepository interface {
 	CreateBatchRetry(ctx context.Context, batchRetry *BatchRetry) error
 	UpdateBatchRetry(ctx context.Context, batchRetry *BatchRetry) error
+	// FailPendingBatchRetry marks a batch retry as failed only if it is still pending.
+	FailPendingBatchRetry(ctx context.Context, projectID, id, reason string) error
 	FindBatchRetryByID(ctx context.Context, id string) (*BatchRetry, error)
 	FindActiveBatchRetry(ctx context.Context, projectID string) (*BatchRetry, error)
 }

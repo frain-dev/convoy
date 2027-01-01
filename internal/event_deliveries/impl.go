@@ -203,6 +203,15 @@ func (s *Service) UpdateStatusOfEventDeliveries(ctx context.Context, projectID s
 	return s.repo.UpdateStatusOfEventDeliveries(ctx, params)
 }
 
+func (s *Service) RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, expected, status datastore.EventDeliveryStatus) error {
+	return s.repo.RestoreEventDeliveryStatus(ctx, repo.RestoreEventDeliveryStatusParams{
+		Status:         common.StringToPgText(string(status)),
+		ProjectID:      common.StringToPgText(projectID),
+		ID:             common.StringToPgText(id),
+		ExpectedStatus: common.StringToPgText(string(expected)),
+	})
+}
+
 func (s *Service) FindDiscardedEventDeliveries(ctx context.Context, projectID, deviceID string, searchParams datastore.SearchParams) ([]datastore.EventDelivery, error) {
 	start, end := getCreatedDateFilter(searchParams.CreatedAtStart, searchParams.CreatedAtEnd)
 

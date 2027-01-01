@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/frain-dev/convoy/datastore"
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 type UpdateUserService struct {
@@ -57,7 +60,7 @@ func (u *UpdateUserService) Run(ctx context.Context) (*datastore.User, error) {
 	if emailChanged {
 		err = sendUserVerificationEmail(ctx, u.BaseURL, u.User, u.Queue, u.Logger)
 		if err != nil {
-			return nil, &ServiceError{ErrMsg: "failed to queue user verification email", Err: err}
+			return nil, util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue user verification email"))
 		}
 	}
 

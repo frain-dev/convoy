@@ -19,7 +19,9 @@ import (
 	"github.com/frain-dev/convoy/worker/task"
 )
 
-const restoreStatusTimeout = 5 * time.Second
+// queueFailureCleanupTimeout bounds the database write that undoes a change after a
+// job could not be queued.
+const queueFailureCleanupTimeout = 5 * time.Second
 
 type RetryEventDeliveryService struct {
 	EventDeliveryRepo datastore.EventDeliveryRepository
@@ -104,12 +106,13 @@ func requeueEventDelivery(ctx context.Context, eventDelivery *datastore.EventDel
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("error occurred re-enqueing old event - %s: %v", eventDelivery.UID, err))
 
-		// The write may have failed because the request was cancelled.
-		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreStatusTimeout)
+		// The write may have failed because the request was cancelled. The job can also
+		// have reached the queue despite the error, so only undo our own status.
+		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queueFailureCleanupTimeout)
 		defer cancel()
 
 		eventDelivery.Status = previousStatus
-		if restoreErr := ed.UpdateStatusOfEventDelivery(restoreCtx, g.UID, *eventDelivery, previousStatus); restoreErr != nil {
+		if restoreErr := ed.RestoreEventDeliveryStatus(restoreCtx, g.UID, eventDelivery.UID, datastore.ScheduledEventStatus, previousStatus); restoreErr != nil {
 			logger.ErrorContext(ctx, "failed to restore event delivery status", "error", restoreErr)
 		}
 

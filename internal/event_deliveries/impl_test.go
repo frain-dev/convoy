@@ -643,6 +643,40 @@ func TestUpdateStatusOfEventDelivery(t *testing.T) {
 	})
 }
 
+func TestRestoreEventDeliveryStatus(t *testing.T) {
+	service, db := setupTestDB(t)
+	ctx := context.Background()
+
+	project := seedTestProject(t, db)
+	endpoint := seedTestEndpoint(t, db, project.UID)
+	source := seedTestSource(t, db, project.UID)
+	sub := seedSubscription(t, db, project.UID, endpoint.UID, source.UID)
+	event := seedEvent(t, db, project.UID, endpoint.UID, source.UID)
+
+	tests := []struct {
+		name    string
+		current datastore.EventDeliveryStatus
+		want    datastore.EventDeliveryStatus
+	}{
+		{"restores the previous status", datastore.ScheduledEventStatus, datastore.FailureEventStatus},
+		{"keeps a newer worker update", datastore.ProcessingEventStatus, datastore.ProcessingEventStatus},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			delivery := createTestEventDelivery(t, project.UID, event.UID, endpoint.UID, sub.UID)
+			delivery.Status = tt.current
+			require.NoError(t, service.CreateEventDelivery(ctx, delivery))
+
+			err := service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.ScheduledEventStatus, datastore.FailureEventStatus)
+			require.NoError(t, err)
+
+			found, err := service.FindEventDeliveryByID(ctx, project.UID, delivery.UID)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, found.Status)
+		})
+	}
+}
+
 func TestUpdateStatusOfEventDeliveries(t *testing.T) {
 	service, db := setupTestDB(t)
 	ctx := context.Background()

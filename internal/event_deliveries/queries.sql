@@ -59,6 +59,26 @@ FROM updated
 WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
 ON CONFLICT (day) DO NOTHING;
 
+-- Undoes the status change of a delivery that could not be requeued. It only
+-- applies while the delivery still has the expected status, so it cannot
+-- overwrite a newer update from the worker. Marks stale days the same way as
+-- UpdateStatusOfEventDeliveries.
+-- name: RestoreEventDeliveryStatus :exec
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = @status, updated_at = NOW()
+    WHERE project_id = @project_id
+      AND id = @id
+      AND status = @expected_status
+      AND deleted_at IS NULL
+    RETURNING created_at
+)
+INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+FROM updated
+WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+ON CONFLICT (day) DO NOTHING;
+
 -- ============================================================================
 -- Group 2: Find Operations
 -- ============================================================================

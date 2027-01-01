@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -15,6 +16,7 @@ import (
 	"github.com/frain-dev/convoy/datastore"
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 // emailVerificationTokenTTL is how long a verification token remains usable.
@@ -190,7 +192,7 @@ func (u *ResendEmailVerificationTokenService) Run(ctx context.Context) error {
 			}
 		}
 		u.releaseClaim(ctx, claimToken)
-		return &ServiceError{ErrMsg: "failed to queue user verification email", Err: err}
+		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue user verification email"))
 	}
 
 	return nil
