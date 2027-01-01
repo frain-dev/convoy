@@ -2,11 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"time"
 
 	"github.com/frain-dev/convoy/datastore"
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 type ResendOrgMemberService struct {
@@ -46,7 +49,8 @@ func (rs *ResendOrgMemberService) Run(ctx context.Context) (*datastore.Organisat
 
 	err = sendInviteEmail(ctx, iv, rs.User, rs.Organisation, rs.Queue)
 	if err != nil {
-		return nil, err
+		rs.Logger.ErrorContext(ctx, "failed to queue organisation invite email", "error", err)
+		return nil, util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue organisation invite email"))
 	}
 	return iv, nil
 }

@@ -3,6 +3,8 @@ package services
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideCreateFanoutEventService(ctrl *gomock.Controller, event *models.FanoutEvent, project *datastore.Project) *CreateFanoutEventService {
@@ -235,4 +238,40 @@ func TestCreateFanoutEventService_Run(t *testing.T) {
 			require.Equal(t, tc.wantEvent, event)
 		})
 	}
+}
+
+func TestCreateFanoutEventService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	require.NoError(t, config.LoadConfig("./testdata/basic-config.json"))
+
+	es := provideCreateFanoutEventService(ctrl, &models.FanoutEvent{
+		OwnerID:   "12345",
+		EventType: "payment.created",
+		Data:      []byte(`{"name":"convoy"}`),
+	}, &datastore.Project{
+		UID: "abc",
+		Config: &datastore.ProjectConfig{
+			Strategy: &datastore.StrategyConfiguration{Type: "linear", Duration: 1000, RetryCount: 10},
+		},
+	})
+	a, _ := es.EndpointRepo.(*mocks.MockEndpointRepository)
+	a.EXPECT().FetchEndpointIDsByOwnerID(gomock.Any(), gomock.Any(), gomock.Any()).
+		Times(1).Return([]string{"123"}, nil)
+	q, _ := es.Queue.(*mocks.MockQueuer)
+	q.EXPECT().Write(gomock.Any(), convoy.CreateEventProcessor, convoy.CreateEventQueue, gomock.Any()).
+		Times(1).Return(errors.New("queue unreachable"))
+	ml, _ := es.Logger.(*mocks.MockLogger)
+	ml.EXPECT().DebugContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	ml.EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	ml.EXPECT().ErrorContext(gomock.Any(), gomock.Any()).AnyTimes()
+
+	_, err := es.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue event", err.Error())
+	require.Equal(t, http.StatusInternalServerError, util.NewServiceErrResponse(err).Response.StatusCode)
 }

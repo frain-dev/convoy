@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,7 @@ import (
 	"github.com/frain-dev/convoy"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideBatchReplayEventService(ctrl *gomock.Controller, f *datastore.Filter) *BatchReplayEventService {
@@ -446,5 +448,73 @@ func TestBatchReplayEventService_OwnedEndpointIDs(t *testing.T) {
 		require.Equal(t, "batch replay incomplete after 0 successful and 2 failed replays", err.(*ServiceError).Error())
 		require.Equal(t, 0, successes)
 		require.Equal(t, 2, failures)
+	})
+}
+
+func TestBatchReplayEventService_Run_QueueWriteFails(t *testing.T) {
+	setup := func(t *testing.T, writeErrs ...error) *BatchReplayEventService {
+		t.Helper()
+		br := provideBatchReplayEventService(gomock.NewController(t), &datastore.Filter{Project: &datastore.Project{UID: "1234"}})
+		for _, err := range writeErrs {
+			br.Queue.(*mocks.MockQueuer).EXPECT().
+				Write(gomock.Any(), convoy.CreateEventProcessor, convoy.CreateEventQueue, gomock.Any()).Return(err)
+		}
+		br.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+		return br
+	}
+	page := func(id string) []datastore.Event { return []datastore.Event{{UID: id, ProjectID: "1234"}} }
+	queueDown := errors.New("queue down")
+
+	t.Run("returns_500_when_every_write_fails", func(t *testing.T) {
+		br := setup(t, queueDown, queueDown)
+		e := br.EventRepo.(*mocks.MockEventRepository)
+		gomock.InOrder(
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(page("event1"), datastore.PaginationData{HasNextPage: true, NextPageCursor: "cursor-2"}, nil),
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(page("event2"), datastore.PaginationData{}, nil),
+		)
+
+		successes, failures, err := br.Run(context.Background())
+
+		var se *util.ServiceError
+		require.ErrorAs(t, err, &se)
+		require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+		require.Equal(t, 0, successes)
+		require.Equal(t, 2, failures)
+	})
+
+	t.Run("keeps_partial_success_across_pages", func(t *testing.T) {
+		br := setup(t, nil, queueDown)
+		e := br.EventRepo.(*mocks.MockEventRepository)
+		gomock.InOrder(
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(page("event1"), datastore.PaginationData{HasNextPage: true, NextPageCursor: "cursor-2"}, nil),
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(page("event2"), datastore.PaginationData{}, nil),
+		)
+
+		successes, failures, err := br.Run(context.Background())
+
+		require.NoError(t, err)
+		require.Equal(t, 1, successes)
+		require.Equal(t, 1, failures)
+	})
+
+	t.Run("returns_500_when_the_next_page_fetch_also_fails", func(t *testing.T) {
+		br := setup(t, queueDown)
+		e := br.EventRepo.(*mocks.MockEventRepository)
+		gomock.InOrder(
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(page("event1"), datastore.PaginationData{HasNextPage: true, NextPageCursor: "cursor-2"}, nil),
+			e.EXPECT().LoadEventsPaged(gomock.Any(), "1234", gomock.Any()).
+				Return(nil, datastore.PaginationData{}, errors.New("failed")),
+		)
+
+		_, _, err := br.Run(context.Background())
+
+		var se *util.ServiceError
+		require.ErrorAs(t, err, &se)
+		require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 	})
 }

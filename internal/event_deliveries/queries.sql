@@ -59,6 +59,50 @@ FROM updated
 WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
 ON CONFLICT (day) DO NOTHING;
 
+-- Marks a delivery as scheduled before it is requeued, only while it still has
+-- the status the caller read. Of several overlapping resends, one gets a row and
+-- the others get none. The returned updated_at identifies this update, so that
+-- RestoreEventDeliveryStatus can undo it and nothing newer. Marks stale days the
+-- same way as UpdateStatusOfEventDeliveries.
+-- name: ScheduleEventDelivery :one
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = 'Scheduled', updated_at = NOW()
+    WHERE project_id = @project_id
+      AND id = @id
+      AND status = @previous_status
+      AND deleted_at IS NULL
+    RETURNING created_at, updated_at
+), stale AS (
+    INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+    SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+    FROM updated
+    WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+    ON CONFLICT (day) DO NOTHING
+)
+SELECT updated_at FROM updated;
+
+-- Undoes ScheduleEventDelivery for a delivery that could not be requeued. It only
+-- applies while the delivery is still scheduled by that same update, so it cannot
+-- overwrite a newer one from the worker or another resend. Marks stale days the
+-- same way as UpdateStatusOfEventDeliveries.
+-- name: RestoreEventDeliveryStatus :exec
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = @previous_status, updated_at = NOW()
+    WHERE project_id = @project_id
+      AND id = @id
+      AND status = 'Scheduled'
+      AND updated_at = @scheduled_at
+      AND deleted_at IS NULL
+    RETURNING created_at
+)
+INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+FROM updated
+WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+ON CONFLICT (day) DO NOTHING;
+
 -- ============================================================================
 -- Group 2: Find Operations
 -- ============================================================================

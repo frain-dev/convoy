@@ -10,6 +10,16 @@ INSERT INTO convoy.batch_retries (
     @filter, @created_at, @updated_at, @completed_at, @error
 );
 
+-- Only applies while the record is still pending, so a job that reached the
+-- queue despite the write error keeps the progress saved by the worker.
+-- name: FailPendingBatchRetry :exec
+UPDATE convoy.batch_retries SET
+    status = @status,
+    error = @error,
+    updated_at = NOW(),
+    completed_at = NOW()
+WHERE id = @id AND project_id = @project_id AND status = @pending_status;
+
 -- name: UpdateBatchRetry :execresult
 UPDATE convoy.batch_retries SET
     status = @status,

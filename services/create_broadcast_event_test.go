@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideCreateBroadcastEventService(ctrl *gomock.Controller, de *models.BroadcastEvent, project *datastore.Project) *CreateBroadcastEventService {
@@ -98,4 +100,30 @@ func TestCreateBroadcastEventService_Run(t *testing.T) {
 			require.NoError(t, parseErr)
 		})
 	}
+}
+
+func TestCreateBroadcastEventService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	require.NoError(t, config.LoadConfig("./testdata/basic-config.json"))
+
+	es := provideCreateBroadcastEventService(ctrl, &models.BroadcastEvent{
+		EventType: "*",
+		Data:      []byte(`{"name":"daniel"}`),
+	}, &datastore.Project{UID: "12345"})
+	logger := mocks.NewMockLogger(ctrl)
+	logger.EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	es.Logger = logger
+	q, _ := es.Queue.(*mocks.MockQueuer)
+	q.EXPECT().Write(gomock.Any(), convoy.CreateBroadcastEventProcessor, convoy.CreateEventQueue, gomock.Any()).
+		Times(1).Return(errors.New("queue unreachable"))
+
+	err := es.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue event", err.Error())
+	require.Equal(t, http.StatusInternalServerError, util.NewServiceErrResponse(err).Response.StatusCode)
 }

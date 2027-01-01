@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -56,7 +57,7 @@ func (e *CreateBroadcastEventService) Run(ctx context.Context) error {
 	err = e.Queue.Write(ctx, taskName, convoy.CreateEventQueue, job)
 	if err != nil {
 		e.Logger.ErrorContext(ctx, fmt.Sprintf("Error occurred sending new broadcast event to the queue %s", err))
-		return &ServiceError{ErrMsg: "failed to create dynamic event"}
+		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue event"))
 	}
 
 	return nil

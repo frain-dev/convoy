@@ -223,3 +223,50 @@ func TestUpdateBatchRetry_IncrementalProgress(t *testing.T) {
 		require.Equal(t, update.status, fetched.Status)
 	}
 }
+
+func TestFailPendingBatchRetry(t *testing.T) {
+	db, ctx := setupTestDB(t)
+	service := createBatchRetryService(t, db)
+
+	create := func(t *testing.T, status datastore.BatchRetryStatus) *datastore.BatchRetry {
+		t.Helper()
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		batchRetry := &datastore.BatchRetry{
+			ID:          ulid.Make().String(),
+			ProjectID:   seedProjectForBatchRetry(t, db).UID,
+			Status:      status,
+			TotalEvents: 100,
+			Filter:      datastore.RetryFilter{},
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		require.NoError(t, service.CreateBatchRetry(ctx, batchRetry))
+		return batchRetry
+	}
+
+	t.Run("pending record no longer counts as active", func(t *testing.T) {
+		batchRetry := create(t, datastore.BatchRetryStatusPending)
+
+		require.NoError(t, service.FailPendingBatchRetry(ctx, batchRetry.ProjectID, batchRetry.ID, "queue down"))
+
+		fetched, err := service.FindBatchRetryByID(ctx, batchRetry.ID)
+		require.NoError(t, err)
+		require.Equal(t, datastore.BatchRetryStatusFailed, fetched.Status)
+		require.Equal(t, "queue down", fetched.Error)
+		require.True(t, fetched.CompletedAt.Valid)
+
+		active, err := service.FindActiveBatchRetry(ctx, batchRetry.ProjectID)
+		require.NoError(t, err)
+		require.Nil(t, active)
+	})
+
+	t.Run("record picked up by the worker is kept", func(t *testing.T) {
+		batchRetry := create(t, datastore.BatchRetryStatusProcessing)
+
+		require.NoError(t, service.FailPendingBatchRetry(ctx, batchRetry.ProjectID, batchRetry.ID, "queue down"))
+
+		fetched, err := service.FindBatchRetryByID(ctx, batchRetry.ID)
+		require.NoError(t, err)
+		require.Equal(t, datastore.BatchRetryStatusProcessing, fetched.Status)
+	})
+}

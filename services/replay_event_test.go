@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/frain-dev/convoy/mocks"
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 	"github.com/frain-dev/convoy/worker/task"
 )
 
@@ -126,7 +128,10 @@ func TestReplayEventService_Run(t *testing.T) {
 			err = es.Run(tc.args.ctx)
 			if tc.wantErr {
 				require.NotNil(t, err)
-				require.Equal(t, tc.wantErrMsg, err.(*ServiceError).Error())
+				var se *util.ServiceError
+				require.ErrorAs(t, err, &se)
+				require.Equal(t, tc.wantErrMsg, se.Error())
+				require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 				return
 			}
 

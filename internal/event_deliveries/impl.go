@@ -203,6 +203,30 @@ func (s *Service) UpdateStatusOfEventDeliveries(ctx context.Context, projectID s
 	return s.repo.UpdateStatusOfEventDeliveries(ctx, params)
 }
 
+func (s *Service) ScheduleEventDelivery(ctx context.Context, projectID, id string, previous datastore.EventDeliveryStatus) (time.Time, error) {
+	scheduledAt, err := s.repo.ScheduleEventDelivery(ctx, repo.ScheduleEventDeliveryParams{
+		ProjectID:      common.StringToPgText(projectID),
+		ID:             common.StringToPgText(id),
+		PreviousStatus: common.StringToPgText(string(previous)),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, datastore.ErrEventDeliveryStatusChanged
+		}
+		return time.Time{}, err
+	}
+	return common.PgTimestamptzToTime(scheduledAt), nil
+}
+
+func (s *Service) RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, previous datastore.EventDeliveryStatus, scheduledAt time.Time) error {
+	return s.repo.RestoreEventDeliveryStatus(ctx, repo.RestoreEventDeliveryStatusParams{
+		PreviousStatus: common.StringToPgText(string(previous)),
+		ProjectID:      common.StringToPgText(projectID),
+		ID:             common.StringToPgText(id),
+		ScheduledAt:    common.TimeToPgTimestamptz(scheduledAt),
+	})
+}
+
 func (s *Service) FindDiscardedEventDeliveries(ctx context.Context, projectID, deviceID string, searchParams datastore.SearchParams) ([]datastore.EventDelivery, error) {
 	start, end := getCreatedDateFilter(searchParams.CreatedAtStart, searchParams.CreatedAtEnd)
 

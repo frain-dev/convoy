@@ -837,6 +837,7 @@ var (
 	ErrEndpointNotFound                              = errors.New("endpoint not found")
 	ErrSubscriptionNotFound                          = errors.New("subscription not found")
 	ErrEventDeliveryNotFound                         = errors.New("event delivery not found")
+	ErrEventDeliveryStatusChanged                    = errors.New("event delivery status changed before it could be resent")
 	ErrDeliveryAttemptNotFound                       = errors.New("event delivery attempt not found")
 	ErrPortalLinkNotFound                            = errors.New("portal link not found")
 	ErrNotAuthorisedToAccessDocument                 = errors.New("your credentials cannot access or modify this resource")

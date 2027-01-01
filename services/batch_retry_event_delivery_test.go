@@ -3,14 +3,18 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/frain-dev/convoy"
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideBatchRetryEventDeliveryService(ctrl *gomock.Controller, f *datastore.Filter) *BatchRetryEventDeliveryService {
@@ -223,6 +227,8 @@ func TestBatchRetryEventDeliveryService_Run(t *testing.T) {
 				q.EXPECT().WriteWithoutTimeout(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 					Return(errors.New("failed to queue batch retry job"))
 
+				br.EXPECT().FailPendingBatchRetry(gomock.Any(), "123", gomock.Any(), "failed to queue batch retry job")
+
 				ml.EXPECT().ErrorContext(gomock.Any(), "failed to queue batch retry job", "error", gomock.Any()).Times(1)
 			},
 		},
@@ -299,4 +305,48 @@ func TestBatchRetryEventDeliveryService_Run(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestBatchRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	es := provideBatchRetryEventDeliveryService(ctrl, &datastore.Filter{
+		Project:     &datastore.Project{UID: "123"},
+		EndpointIDs: []string{"abc"},
+		EventID:     "13429",
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var batchRetryID string
+	br := es.BatchRetryRepo.(*mocks.MockBatchRetryRepository)
+	br.EXPECT().FindActiveBatchRetry(gomock.Any(), "123").Return(nil, datastore.ErrBatchRetryNotFound)
+	br.EXPECT().CreateBatchRetry(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, batchRetry *datastore.BatchRetry) error {
+			batchRetryID = batchRetry.ID
+			return nil
+		})
+	es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository).EXPECT().
+		CountEventDeliveries(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(int64(10), nil)
+	es.Queue.(*mocks.MockQueuer).EXPECT().WriteWithoutTimeout(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, convoy.TaskName, convoy.QueueName, *queue.Job) error {
+			cancel()
+			return errors.New("queue down")
+		})
+	// The record is marked as failed even if the request is already cancelled.
+	br.EXPECT().FailPendingBatchRetry(gomock.Any(), "123", gomock.Any(), "failed to queue batch retry job").
+		DoAndReturn(func(ctx context.Context, _, id, _ string) error {
+			require.Equal(t, batchRetryID, id)
+			return ctx.Err()
+		})
+	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), "failed to queue batch retry job", "error", gomock.Any())
+
+	err := es.Run(ctx)
+
+	var se *util.ServiceError
+	require.True(t, errors.As(err, &se))
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 }

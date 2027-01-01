@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideResendOrgMemberService(ctrl *gomock.Controller, inviteID string, user *datastore.User, org *datastore.Organisation) *ResendOrgMemberService {
@@ -141,4 +144,27 @@ func TestResendOrgMemberService_Run(t *testing.T) {
 			require.Equal(t, tt.want, iv)
 		})
 	}
+}
+
+func TestResendOrgMemberService_Run_QueueWriteFails(t *testing.T) {
+	require.NoError(t, config.LoadConfig("./testdata/basic-convoy.json"))
+
+	ctrl := gomock.NewController(t)
+	ml := mocks.NewMockLogger(ctrl)
+	rs := provideResendOrgMemberService(ctrl, "abcd", &datastore.User{}, &datastore.Organisation{UID: "123"})
+	rs.Logger = ml
+
+	queueErr := errors.New("queue down")
+	ir := rs.InviteRepo.(*mocks.MockOrganisationInviteRepository)
+	ir.EXPECT().FetchOrganisationInviteByID(gomock.Any(), "abcd").Return(&datastore.OrganisationInvite{OrganisationID: "123"}, nil)
+	ir.EXPECT().UpdateOrganisationInvite(gomock.Any(), gomock.Any()).Return(nil)
+	rs.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(queueErr)
+	ml.EXPECT().ErrorContext(gomock.Any(), gomock.Any(), "error", queueErr)
+
+	_, err := rs.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue organisation invite email", se.Error())
 }

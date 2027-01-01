@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -55,7 +57,7 @@ func (e *ReplayEventService) Run(ctx context.Context) error {
 	err = e.Queue.Write(ctx, convoy.CreateEventProcessor, convoy.CreateEventQueue, job)
 	if err != nil {
 		e.Logger.ErrorContext(ctx, "replay_event: failed to write event to the queue", "error", err)
-		return &ServiceError{ErrMsg: "failed to write event to queue", Err: err}
+		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to write event to queue"))
 	}
 
 	return nil

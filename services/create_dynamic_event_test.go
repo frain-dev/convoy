@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -269,4 +270,33 @@ func TestCreateDynamicEventService_SyncAckWaitTimeout(t *testing.T) {
 	se, ok := err.(*util.ServiceError)
 	require.True(t, ok)
 	require.Equal(t, http.StatusGatewayTimeout, se.ErrCode())
+}
+
+func TestCreateDynamicEventService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	require.NoError(t, config.LoadConfig("./testdata/basic-config.json"))
+
+	es := provideCreateDynamicEventService(ctrl, &models.DynamicEvent{
+		URL:        "https://google.com",
+		Secret:     "abc",
+		EventTypes: []string{"*"},
+		Data:       []byte(`{"name":"daniel"}`),
+		EventType:  "*",
+	}, &datastore.Project{UID: "12345"})
+	logger := mocks.NewMockLogger(ctrl)
+	logger.EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	es.Logger = logger
+	q, _ := es.Queue.(*mocks.MockQueuer)
+	q.EXPECT().Write(gomock.Any(), convoy.CreateDynamicEventProcessor, convoy.CreateEventQueue, gomock.Any()).
+		Times(1).Return(errors.New("queue unreachable"))
+
+	err := es.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, "failed to queue event", err.Error())
+	require.Equal(t, http.StatusInternalServerError, util.NewServiceErrResponse(err).Response.StatusCode)
 }

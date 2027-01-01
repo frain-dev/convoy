@@ -56,6 +56,36 @@ func (q *Queries) CreateBatchRetry(ctx context.Context, arg CreateBatchRetryPara
 	return err
 }
 
+const failPendingBatchRetry = `-- name: FailPendingBatchRetry :exec
+UPDATE convoy.batch_retries SET
+    status = $1,
+    error = $2,
+    updated_at = NOW(),
+    completed_at = NOW()
+WHERE id = $3 AND project_id = $4 AND status = $5
+`
+
+type FailPendingBatchRetryParams struct {
+	Status        pgtype.Text
+	Error         pgtype.Text
+	ID            pgtype.Text
+	ProjectID     pgtype.Text
+	PendingStatus pgtype.Text
+}
+
+// Only applies while the record is still pending, so a job that reached the
+// queue despite the write error keeps the progress saved by the worker.
+func (q *Queries) FailPendingBatchRetry(ctx context.Context, arg FailPendingBatchRetryParams) error {
+	_, err := q.db.Exec(ctx, failPendingBatchRetry,
+		arg.Status,
+		arg.Error,
+		arg.ID,
+		arg.ProjectID,
+		arg.PendingStatus,
+	)
+	return err
+}
+
 const findActiveBatchRetry = `-- name: FindActiveBatchRetry :one
 SELECT
     id, project_id, status, total_events, processed_events, failed_events,

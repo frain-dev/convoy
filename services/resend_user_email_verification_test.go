@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
 	"github.com/frain-dev/convoy/testenv"
+	"github.com/frain-dev/convoy/util"
 )
 
 type stubResendClaimStore struct {
@@ -66,6 +68,7 @@ func TestResendEmailVerificationTokenService_Run(t *testing.T) {
 		dbFn           func(u *ResendEmailVerificationTokenService)
 		wantErr        bool
 		wantErrMsg     string
+		wantErrCode    int
 		wantReleaseTok string
 	}{
 		{
@@ -191,6 +194,7 @@ func TestResendEmailVerificationTokenService_Run(t *testing.T) {
 			},
 			wantErr:        true,
 			wantErrMsg:     "failed to queue user verification email",
+			wantErrCode:    http.StatusInternalServerError,
 			wantReleaseTok: "tok-7",
 		},
 	}
@@ -208,7 +212,12 @@ func TestResendEmailVerificationTokenService_Run(t *testing.T) {
 			err := u.Run(tc.args.ctx)
 			if tc.wantErr {
 				require.NotNil(t, err)
-				require.Equal(t, tc.wantErrMsg, err.(*ServiceError).Error())
+				require.Equal(t, tc.wantErrMsg, err.Error())
+				if tc.wantErrCode != 0 {
+					var se *util.ServiceError
+					require.ErrorAs(t, err, &se)
+					require.Equal(t, tc.wantErrCode, se.ErrCode())
+				}
 			} else {
 				require.Nil(t, err)
 			}

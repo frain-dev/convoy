@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideMetaEventService(ctrl *gomock.Controller) *MetaEventService {
@@ -29,10 +31,11 @@ func TestMetaEventService(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		args    args
-		mockDep func(m *MetaEventService)
-		wantErr bool
+		name     string
+		args     args
+		mockDep  func(m *MetaEventService)
+		wantErr  bool
+		wantCode int
 	}{
 		{
 			name: "should_resend_meta_event",
@@ -67,6 +70,26 @@ func TestMetaEventService(t *testing.T) {
 			},
 			wantErr: true,
 		},
+
+		{
+			name: "should_return_500_when_queue_write_fails",
+			args: args{
+				ctx:       ctx,
+				metaEvent: &datastore.MetaEvent{UID: "123"},
+			},
+			mockDep: func(m *MetaEventService) {
+				metaEventRepo, _ := m.MetaEventRepo.(*mocks.MockMetaEventRepository)
+				metaEventRepo.EXPECT().UpdateMetaEvent(gomock.Any(), gomock.Any(), gomock.Any())
+
+				queue, _ := m.Queue.(*mocks.MockQueuer)
+				queue.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("queue down"))
+
+				ml, _ := m.Logger.(*mocks.MockLogger)
+				ml.EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+			},
+			wantErr:  true,
+			wantCode: http.StatusInternalServerError,
+		},
 	}
 
 	for _, tt := range tests {
@@ -84,6 +107,11 @@ func TestMetaEventService(t *testing.T) {
 			err := metaEventService.Run(tt.args.ctx, tt.args.metaEvent)
 			if tt.wantErr {
 				require.NotNil(t, err)
+				if tt.wantCode != 0 {
+					var se *util.ServiceError
+					require.True(t, errors.As(err, &se))
+					require.Equal(t, tt.wantCode, se.ErrCode())
+				}
 				return
 			}
 

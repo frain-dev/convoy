@@ -1157,6 +1157,82 @@ func (q *Queries) LoadEventDeliveryIntervalsYearly(ctx context.Context, arg Load
 	return items, nil
 }
 
+const restoreEventDeliveryStatus = `-- name: RestoreEventDeliveryStatus :exec
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = $1, updated_at = NOW()
+    WHERE project_id = $2
+      AND id = $3
+      AND status = 'Scheduled'
+      AND updated_at = $4
+      AND deleted_at IS NULL
+    RETURNING created_at
+)
+INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+FROM updated
+WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+ON CONFLICT (day) DO NOTHING
+`
+
+type RestoreEventDeliveryStatusParams struct {
+	PreviousStatus pgtype.Text
+	ProjectID      pgtype.Text
+	ID             pgtype.Text
+	ScheduledAt    pgtype.Timestamptz
+}
+
+// Undoes ScheduleEventDelivery for a delivery that could not be requeued. It only
+// applies while the delivery is still scheduled by that same update, so it cannot
+// overwrite a newer one from the worker or another resend. Marks stale days the
+// same way as UpdateStatusOfEventDeliveries.
+func (q *Queries) RestoreEventDeliveryStatus(ctx context.Context, arg RestoreEventDeliveryStatusParams) error {
+	_, err := q.db.Exec(ctx, restoreEventDeliveryStatus,
+		arg.PreviousStatus,
+		arg.ProjectID,
+		arg.ID,
+		arg.ScheduledAt,
+	)
+	return err
+}
+
+const scheduleEventDelivery = `-- name: ScheduleEventDelivery :one
+WITH updated AS (
+    UPDATE convoy.event_deliveries
+    SET status = 'Scheduled', updated_at = NOW()
+    WHERE project_id = $1
+      AND id = $2
+      AND status = $3
+      AND deleted_at IS NULL
+    RETURNING created_at, updated_at
+), stale AS (
+    INSERT INTO convoy.event_delivery_daily_counts_stale (day)
+    SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date
+    FROM updated
+    WHERE created_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+    ON CONFLICT (day) DO NOTHING
+)
+SELECT updated_at FROM updated
+`
+
+type ScheduleEventDeliveryParams struct {
+	ProjectID      pgtype.Text
+	ID             pgtype.Text
+	PreviousStatus pgtype.Text
+}
+
+// Marks a delivery as scheduled before it is requeued, only while it still has
+// the status the caller read. Of several overlapping resends, one gets a row and
+// the others get none. The returned updated_at identifies this update, so that
+// RestoreEventDeliveryStatus can undo it and nothing newer. Marks stale days the
+// same way as UpdateStatusOfEventDeliveries.
+func (q *Queries) ScheduleEventDelivery(ctx context.Context, arg ScheduleEventDeliveryParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, scheduleEventDelivery, arg.ProjectID, arg.ID, arg.PreviousStatus)
+	var updated_at pgtype.Timestamptz
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
 const updateEventDeliveryMetadata = `-- name: UpdateEventDeliveryMetadata :exec
 WITH updated AS (
     UPDATE convoy.event_deliveries

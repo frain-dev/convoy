@@ -2,8 +2,10 @@ package services
 
 import (
 	"errors"
+	"net/http"
 
 	endpointurl "github.com/frain-dev/convoy/pkg/url"
+	"github.com/frain-dev/convoy/util"
 )
 
 const (
@@ -43,4 +45,11 @@ func (a *ServiceError) Error() string {
 
 func (a *ServiceError) Unwrap() error {
 	return a.Err
+}
+
+// isQueueWriteError reports whether a replay or resend failed because its job could
+// not be written to the queue, the only failure those services return as a 500.
+func isQueueWriteError(err error) bool {
+	var se *util.ServiceError
+	return errors.As(err, &se) && se.ErrCode() == http.StatusInternalServerError
 }
