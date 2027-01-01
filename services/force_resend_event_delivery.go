@@ -33,15 +33,23 @@ func (e *ForceResendEventDeliveriesService) Run(ctx context.Context) (int, int, 
 	}
 
 	failures := 0
+	var queueErr error
 	for _, delivery := range deliveries {
 		err := e.forceResendEventDelivery(ctx, &delivery, e.Project)
 		if err != nil {
 			failures++
+			if isQueueWriteError(err) {
+				queueErr = err
+			}
 			e.Logger.ErrorContext(ctx, "an item in the force resend batch failed", "error", err)
 		}
 	}
 
 	successes := len(deliveries) - failures
+	if successes == 0 && queueErr != nil {
+		return successes, failures, queueErr
+	}
+
 	return successes, failures, nil
 }
 

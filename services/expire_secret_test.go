@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +13,7 @@ import (
 	"github.com/frain-dev/convoy/api/models"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideExpireSecretService(ctrl *gomock.Controller, S *models.ExpireSecret, Endpoint *datastore.Endpoint, Project *datastore.Project) *ExpireSecretService {
@@ -97,4 +100,27 @@ func TestExpireSecretService_Run(t *testing.T) {
 			require.Nil(t, err)
 		})
 	}
+}
+
+func TestExpireSecretService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	as := provideExpireSecretService(ctrl,
+		&models.ExpireSecret{Secret: "abce", Expiration: 10},
+		&datastore.Endpoint{UID: "abc", Secrets: []datastore.Secret{{UID: "1234", Value: "test_secret"}}},
+		&datastore.Project{UID: "1234567890"})
+	ml := mocks.NewMockLogger(ctrl)
+	ml.EXPECT().Error(gomock.Any()).AnyTimes()
+	as.Logger = ml
+
+	as.Queuer.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), convoy.ExpireSecretsProcessor, convoy.DefaultQueue, gomock.Any()).
+		Return(errors.New("queue down"))
+	// The secrets are not rotated if the old one cannot be scheduled for removal.
+	as.EndpointRepo.(*mocks.MockEndpointRepository).EXPECT().
+		UpdateSecrets(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	_, err := as.Run(context.Background())
+
+	var se *util.ServiceError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 }

@@ -9,9 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/frain-dev/convoy"
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/queue"
 	"github.com/frain-dev/convoy/util"
 )
 
@@ -247,16 +249,31 @@ func TestRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
 
 	es.EndpointRepo.(*mocks.MockEndpointRepository).EXPECT().FindEndpointByID(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(&datastore.Endpoint{Status: datastore.ActiveEndpointStatus}, nil)
-	es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository).EXPECT().
-		UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus)
-	es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		Return(errors.New("queue down"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
+	gomock.InOrder(
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "abc", gomock.Any(), datastore.ScheduledEventStatus),
+		es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(context.Context, convoy.TaskName, convoy.QueueName, *queue.Job) error {
+				cancel()
+				return errors.New("queue down")
+			}),
+		// The previous status is restored even if the request is already cancelled.
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "abc", gomock.Any(), datastore.FailureEventStatus).
+			DoAndReturn(func(ctx context.Context, _ string, _ datastore.EventDelivery, _ datastore.EventDeliveryStatus) error {
+				return ctx.Err()
+			}),
+	)
 	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 
-	err := es.Run(context.Background())
+	err := es.Run(ctx)
 
 	var se *util.ServiceError
 	require.True(t, errors.As(err, &se))
 	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+	require.Equal(t, datastore.FailureEventStatus, es.EventDelivery.Status)
 }

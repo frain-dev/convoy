@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/mock/gomock"
 
+	"github.com/frain-dev/convoy"
 	"github.com/frain-dev/convoy/api/testdb"
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/database"
@@ -22,6 +25,7 @@ import (
 	"github.com/frain-dev/convoy/internal/portal_links"
 	"github.com/frain-dev/convoy/internal/sources"
 	"github.com/frain-dev/convoy/internal/users"
+	"github.com/frain-dev/convoy/mocks"
 )
 
 type IngestIntegrationTestSuite struct {
@@ -474,7 +478,31 @@ func (i *IngestIntegrationTestSuite) Test_IngestEvent_GithubProviderMissingHMACD
 }
 
 func (i *IngestIntegrationTestSuite) Test_IngestEvent_WriteToQueueFailed() {
-	i.T().Skip("Depends on mocking")
+	q := mocks.NewMockQueuer(gomock.NewController(i.T()))
+	q.EXPECT().Write(gomock.Any(), convoy.CreateEventProcessor, convoy.CreateEventQueue, gomock.Any()).
+		Return(errors.New("queue down"))
+
+	originalQueue := i.ConvoyApp.A.Queue
+	i.ConvoyApp.A.Queue = q
+	defer func() { i.ConvoyApp.A.Queue = originalQueue }()
+
+	maskID := ulid.Make().String()
+
+	// Just Before
+	v := &datastore.VerifierConfig{Type: datastore.NoopVerifier}
+	_, err := testdb.SeedSource(i.ConvoyApp.A.DB, i.DefaultProject, ulid.Make().String(), maskID, "", v, "", "")
+	require.NoError(i.T(), err)
+
+	// Arrange Request.
+	req := createRequest(http.MethodPost, fmt.Sprintf("/ingest/%s", maskID), "", serialize(`{ "name": "convoy" }`))
+	w := httptest.NewRecorder()
+
+	// Act.
+	i.Router.ServeHTTP(w, req)
+
+	// Assert.
+	require.Equal(i.T(), http.StatusInternalServerError, w.Code)
+	require.NotContains(i.T(), w.Body.String(), "queue down")
 }
 
 func (i *IngestIntegrationTestSuite) Test_IngestEvent_PayloadExceedsConfiguredPayloadSize() {

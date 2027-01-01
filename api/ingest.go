@@ -259,7 +259,7 @@ func (a *ApplicationHandler) IngestEvent(w http.ResponseWriter, r *http.Request)
 
 	err = a.A.Queue.Write(r.Context(), convoy.CreateEventProcessor, convoy.CreateEventQueue, job)
 	if err != nil {
-		fail(util.NewErrorResponse("Failed to process event", http.StatusBadRequest), err)
+		fail(util.NewErrorResponse("Failed to process event", http.StatusInternalServerError), err)
 		return
 	}
 

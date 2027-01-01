@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/frain-dev/convoy/mocks"
 	"github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideForceResendEventDeliveriesService(ctrl *gomock.Controller, ids []string, project *datastore.Project) *ForceResendEventDeliveriesService {
@@ -309,12 +311,14 @@ func TestEventService_requeueEventDelivery(t *testing.T) {
 			name: "should_fail_to_write_event_delivery_to_queue",
 			args: args{
 				ctx:           ctx,
-				eventDelivery: &datastore.EventDelivery{UID: "123"},
+				eventDelivery: &datastore.EventDelivery{UID: "123", Status: datastore.FailureEventStatus},
 				g:             &datastore.Project{Name: "test_project"},
 			},
 			dbFn: func(es *args) {
 				ed, _ := es.eventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
 				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus).
+					Times(1).Return(nil)
+				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.FailureEventStatus).
 					Times(1).Return(nil)
 
 				eq, _ := es.queuer.(*mocks.MockQueuer)
@@ -354,4 +358,66 @@ func TestEventService_requeueEventDelivery(t *testing.T) {
 			require.Nil(t, err)
 		})
 	}
+}
+
+func TestForceResendEventDeliveriesService_Run_QueueWriteFails(t *testing.T) {
+	setup := func(t *testing.T, endpointStatus datastore.EndpointStatus) *ForceResendEventDeliveriesService {
+		t.Helper()
+		es := provideForceResendEventDeliveriesService(gomock.NewController(t), []string{"ref", "oop"}, &datastore.Project{UID: "123"})
+		es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository).EXPECT().
+			FindEventDeliveriesByIDs(gomock.Any(), "123", es.IDs).
+			Return([]datastore.EventDelivery{
+				{UID: "ref", Status: datastore.SuccessEventStatus},
+				{UID: "oop", Status: datastore.SuccessEventStatus},
+			}, nil)
+		es.EndpointRepo.(*mocks.MockEndpointRepository).EXPECT().FindEndpointByID(gomock.Any(), gomock.Any(), "123").
+			Times(2).Return(&datastore.Endpoint{Status: endpointStatus}, nil)
+		es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+		return es
+	}
+
+	t.Run("returns_500_when_every_write_fails", func(t *testing.T) {
+		es := setup(t, datastore.ActiveEndpointStatus)
+		ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus).Times(2)
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.SuccessEventStatus).Times(2)
+		es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Times(2).Return(errors.New("queue down"))
+
+		successes, failures, err := es.Run(context.Background())
+
+		var se *util.ServiceError
+		require.ErrorAs(t, err, &se)
+		require.Equal(t, http.StatusInternalServerError, se.ErrCode())
+		require.Equal(t, 0, successes)
+		require.Equal(t, 2, failures)
+	})
+
+	t.Run("keeps_partial_success", func(t *testing.T) {
+		es := setup(t, datastore.ActiveEndpointStatus)
+		ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.ScheduledEventStatus).Times(2)
+		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "123", gomock.Any(), datastore.SuccessEventStatus).Times(1)
+		q := es.Queue.(*mocks.MockQueuer)
+		gomock.InOrder(
+			q.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
+			q.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("queue down")),
+		)
+
+		successes, failures, err := es.Run(context.Background())
+
+		require.NoError(t, err)
+		require.Equal(t, 1, successes)
+		require.Equal(t, 1, failures)
+	})
+
+	t.Run("keeps_the_summary_when_nothing_reached_the_queue", func(t *testing.T) {
+		es := setup(t, datastore.InactiveEndpointStatus)
+
+		successes, failures, err := es.Run(context.Background())
+
+		require.NoError(t, err)
+		require.Equal(t, 0, successes)
+		require.Equal(t, 2, failures)
+	})
 }

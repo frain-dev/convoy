@@ -19,6 +19,8 @@ import (
 	"github.com/frain-dev/convoy/worker/task"
 )
 
+const restoreStatusTimeout = 5 * time.Second
+
 type RetryEventDeliveryService struct {
 	EventDeliveryRepo datastore.EventDeliveryRepository
 	EndpointRepo      datastore.EndpointRepository
@@ -70,13 +72,6 @@ func (e *RetryEventDeliveryService) Run(ctx context.Context) (err error) {
 }
 
 func requeueEventDelivery(ctx context.Context, eventDelivery *datastore.EventDelivery, g *datastore.Project, ed datastore.EventDeliveryRepository, q queue.Queuer, logger log.Logger) error {
-	eventDelivery.Status = datastore.ScheduledEventStatus
-	err := ed.UpdateStatusOfEventDelivery(ctx, g.UID, *eventDelivery, datastore.ScheduledEventStatus)
-	if err != nil {
-		logger.ErrorContext(ctx, "failed to update event delivery status", "error", err)
-		return &ServiceError{ErrMsg: "an error occurred while trying to resend event", Err: err}
-	}
-
 	taskName := convoy.EventProcessor
 	payload := task.EventDelivery{
 		EventDeliveryID: eventDelivery.UID,
@@ -95,9 +90,29 @@ func requeueEventDelivery(ctx context.Context, eventDelivery *datastore.EventDel
 		Delay:   1 * time.Second,
 	}
 
+	// The worker skips deliveries that are still marked as successful, so the status
+	// has to change before the job is written and be restored if the write fails.
+	previousStatus := eventDelivery.Status
+	eventDelivery.Status = datastore.ScheduledEventStatus
+	err = ed.UpdateStatusOfEventDelivery(ctx, g.UID, *eventDelivery, datastore.ScheduledEventStatus)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to update event delivery status", "error", err)
+		return &ServiceError{ErrMsg: "an error occurred while trying to resend event", Err: err}
+	}
+
 	err = q.Write(ctx, taskName, convoy.EventQueue, job)
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("error occurred re-enqueing old event - %s: %v", eventDelivery.UID, err))
+
+		// The write may have failed because the request was cancelled.
+		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreStatusTimeout)
+		defer cancel()
+
+		eventDelivery.Status = previousStatus
+		if restoreErr := ed.UpdateStatusOfEventDelivery(restoreCtx, g.UID, *eventDelivery, previousStatus); restoreErr != nil {
+			logger.ErrorContext(ctx, "failed to restore event delivery status", "error", restoreErr)
+		}
+
 		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue event"))
 	}
 

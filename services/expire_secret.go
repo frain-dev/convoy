@@ -70,6 +70,7 @@ func (a *ExpireSecretService) Run(ctx context.Context) (*datastore.Endpoint, err
 	err = a.Queuer.Write(ctx, taskName, convoy.DefaultQueue, job)
 	if err != nil {
 		a.Logger.Error(fmt.Sprintf("Error occurred sending new event to the queue %s", err))
+		return nil, util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue secret expiration"))
 	}
 
 	// Generate new secret.
