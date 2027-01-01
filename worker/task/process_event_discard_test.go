@@ -9,6 +9,7 @@ import (
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"gopkg.in/guregu/null.v4"
 )
 
 func TestQueueMatchingPersistsDiscardReason(t *testing.T) {
@@ -47,4 +48,50 @@ func TestQueueMatchingPersistsDiscardReason(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestWriteEventDeliveriesToQueueArrayEventWithTransform(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	endpoint := &datastore.Endpoint{UID: "endpoint", Status: datastore.ActiveEndpointStatus}
+	endpointRepo := mocks.NewMockEndpointRepository(ctrl)
+	endpointRepo.EXPECT().FindEndpointByID(gomock.Any(), "endpoint", "project").Return(endpoint, nil).AnyTimes()
+
+	licenser := mocks.NewMockLicenser(ctrl)
+	licenser.EXPECT().Transformations().Return(true).AnyTimes()
+
+	var created []*datastore.EventDelivery
+	deliveries := mocks.NewMockEventDeliveryRepository(ctrl)
+	deliveries.EXPECT().CreateEventDeliveries(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, rows []*datastore.EventDelivery) error {
+		created = rows
+		return nil
+	})
+
+	eventQueue := mocks.NewMockQueuer(ctrl)
+	eventQueue.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+
+	cfg := datastore.DefaultProjectConfig
+	require.NoError(t, writeEventDeliveriesToQueue(t.Context(), WriteEventDeliveriesToQueueOptions{
+		Project: &datastore.Project{UID: "project", Config: &cfg},
+		Event:   &datastore.Event{UID: "event", EventType: "test.event", Data: []byte(`[{"name":"one"},{"name":"two"}]`)},
+		Subscriptions: []datastore.Subscription{
+			{
+				UID: "transformed", EndpointID: "endpoint", Type: datastore.SubscriptionTypeAPI,
+				Function: null.StringFrom(`function transform(payload) { return {count: payload.length, first: payload[0]}; }`),
+			},
+			{UID: "plain", EndpointID: "endpoint", Type: datastore.SubscriptionTypeAPI},
+		},
+		EndpointRepo: endpointRepo, EventDeliveryRepo: deliveries, EventQueue: eventQueue,
+		Licenser: licenser, Logger: log.New("test", log.LevelError),
+	}))
+
+	require.Len(t, created, 2)
+	bySubscription := make(map[string]*datastore.EventDelivery, len(created))
+	for _, row := range created {
+		bySubscription[row.SubscriptionID] = row
+	}
+	require.JSONEq(t, `{"count":2,"first":{"name":"one"}}`, string(bySubscription["transformed"].Metadata.Data))
+	require.JSONEq(t, `{"count":2,"first":{"name":"one"}}`, bySubscription["transformed"].Metadata.Raw)
+	require.JSONEq(t, `[{"name":"one"},{"name":"two"}]`, string(bySubscription["plain"].Metadata.Data))
+	require.JSONEq(t, `[{"name":"one"},{"name":"two"}]`, bySubscription["plain"].Metadata.Raw)
 }

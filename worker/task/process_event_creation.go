@@ -331,7 +331,7 @@ func writeEventDeliveriesToQueue(ctx context.Context, opts WriteEventDeliveriesT
 		data := opts.Event.Data
 
 		if s.Function.Ptr() != nil && !util.IsStringEmpty(s.Function.String) && opts.Licenser.Transformations() {
-			var payload map[string]interface{}
+			var payload interface{}
 			err = json.Unmarshal(opts.Event.Data, &payload)
 			if err != nil {
 				return &EndpointError{Err: err, delay: 10 * time.Second}
