@@ -64,11 +64,17 @@ type Querier interface {
 	LoadEventDeliveryIntervalsMonthly(ctx context.Context, arg LoadEventDeliveryIntervalsMonthlyParams) ([]LoadEventDeliveryIntervalsMonthlyRow, error)
 	LoadEventDeliveryIntervalsWeekly(ctx context.Context, arg LoadEventDeliveryIntervalsWeeklyParams) ([]LoadEventDeliveryIntervalsWeeklyRow, error)
 	LoadEventDeliveryIntervalsYearly(ctx context.Context, arg LoadEventDeliveryIntervalsYearlyParams) ([]LoadEventDeliveryIntervalsYearlyRow, error)
-	// Undoes the status change of a delivery that could not be requeued. It only
-	// applies while the delivery still has the expected status, so it cannot
-	// overwrite a newer update from the worker. Marks stale days the same way as
-	// UpdateStatusOfEventDeliveries.
+	// Undoes ScheduleEventDelivery for a delivery that could not be requeued. It only
+	// applies while the delivery is still scheduled by that same update, so it cannot
+	// overwrite a newer one from the worker or another resend. Marks stale days the
+	// same way as UpdateStatusOfEventDeliveries.
 	RestoreEventDeliveryStatus(ctx context.Context, arg RestoreEventDeliveryStatusParams) error
+	// Marks a delivery as scheduled before it is requeued, only while it still has
+	// the status the caller read. Of several overlapping resends, one gets a row and
+	// the others get none. The returned updated_at identifies this update, so that
+	// RestoreEventDeliveryStatus can undo it and nothing newer. Marks stale days the
+	// same way as UpdateStatusOfEventDeliveries.
+	ScheduleEventDelivery(ctx context.Context, arg ScheduleEventDeliveryParams) (pgtype.Timestamptz, error)
 	// Records the delivery's day as stale for the per-status rollup unless the row
 	// was created today, which the refresh window covers no matter when the next
 	// run lands. Yesterday does not qualify: a run a second after midnight covers

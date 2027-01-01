@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -16,6 +17,10 @@ import (
 	"github.com/frain-dev/convoy/queue"
 	"github.com/frain-dev/convoy/util"
 )
+
+// scheduledAt is the update time the mocked ScheduleEventDelivery returns, which
+// RestoreEventDeliveryStatus has to receive back.
+var scheduledAt = time.Date(2027, time.January, 1, 12, 0, 0, 0, time.UTC)
 
 func provideRetryEventDeliveryService(ctrl *gomock.Controller, eventDelivery *datastore.EventDelivery, project *datastore.Project) *RetryEventDeliveryService {
 	return &RetryEventDeliveryService{
@@ -49,7 +54,7 @@ func TestRetryEventDeliveryService_Run(t *testing.T) {
 					Times(1).Return(&datastore.Endpoint{Status: datastore.ActiveEndpointStatus}, nil)
 
 				ed, _ := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
-				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus)
+				ed.EXPECT().ScheduleEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(scheduledAt, nil)
 
 				q, _ := es.Queue.(*mocks.MockQueuer)
 				q.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
@@ -85,7 +90,7 @@ func TestRetryEventDeliveryService_Run(t *testing.T) {
 					Times(1).Return(&datastore.Endpoint{Status: datastore.ActiveEndpointStatus}, nil)
 
 				ed, _ := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
-				ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus)
+				ed.EXPECT().ScheduleEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(scheduledAt, nil)
 
 				q, _ := es.Queue.(*mocks.MockQueuer)
 				q.EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
@@ -255,15 +260,15 @@ func TestRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
 
 	ed := es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository)
 	gomock.InOrder(
-		ed.EXPECT().UpdateStatusOfEventDelivery(gomock.Any(), "abc", gomock.Any(), datastore.ScheduledEventStatus),
+		ed.EXPECT().ScheduleEventDelivery(gomock.Any(), "abc", es.EventDelivery.UID, datastore.FailureEventStatus).Return(scheduledAt, nil),
 		es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			DoAndReturn(func(context.Context, convoy.TaskName, convoy.QueueName, *queue.Job) error {
 				cancel()
 				return errors.New("queue down")
 			}),
 		// The previous status is restored even if the request is already cancelled.
-		ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), "abc", es.EventDelivery.UID, datastore.ScheduledEventStatus, datastore.FailureEventStatus).
-			DoAndReturn(func(ctx context.Context, _, _ string, _, _ datastore.EventDeliveryStatus) error {
+		ed.EXPECT().RestoreEventDeliveryStatus(gomock.Any(), "abc", es.EventDelivery.UID, datastore.FailureEventStatus, scheduledAt).
+			DoAndReturn(func(ctx context.Context, _, _ string, _ datastore.EventDeliveryStatus, _ time.Time) error {
 				return ctx.Err()
 			}),
 	)

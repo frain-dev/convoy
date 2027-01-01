@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -643,7 +644,7 @@ func TestUpdateStatusOfEventDelivery(t *testing.T) {
 	})
 }
 
-func TestRestoreEventDeliveryStatus(t *testing.T) {
+func TestScheduleEventDelivery(t *testing.T) {
 	service, db := setupTestDB(t)
 	ctx := context.Background()
 
@@ -653,28 +654,84 @@ func TestRestoreEventDeliveryStatus(t *testing.T) {
 	sub := seedSubscription(t, db, project.UID, endpoint.UID, source.UID)
 	event := seedEvent(t, db, project.UID, endpoint.UID, source.UID)
 
-	tests := []struct {
-		name    string
-		current datastore.EventDeliveryStatus
-		want    datastore.EventDeliveryStatus
-	}{
-		{"restores the previous status", datastore.ScheduledEventStatus, datastore.FailureEventStatus},
-		{"keeps a newer worker update", datastore.ProcessingEventStatus, datastore.ProcessingEventStatus},
+	createDelivery := func(t *testing.T) *datastore.EventDelivery {
+		t.Helper()
+		delivery := createTestEventDelivery(t, project.UID, event.UID, endpoint.UID, sub.UID)
+		delivery.Status = datastore.SuccessEventStatus
+		require.NoError(t, service.CreateEventDelivery(ctx, delivery))
+		return delivery
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			delivery := createTestEventDelivery(t, project.UID, event.UID, endpoint.UID, sub.UID)
-			delivery.Status = tt.current
-			require.NoError(t, service.CreateEventDelivery(ctx, delivery))
-
-			err := service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.ScheduledEventStatus, datastore.FailureEventStatus)
-			require.NoError(t, err)
-
-			found, err := service.FindEventDeliveryByID(ctx, project.UID, delivery.UID)
-			require.NoError(t, err)
-			require.Equal(t, tt.want, found.Status)
-		})
+	requireStatus := func(t *testing.T, id string, want datastore.EventDeliveryStatus) {
+		t.Helper()
+		found, err := service.FindEventDeliveryByID(ctx, project.UID, id)
+		require.NoError(t, err)
+		require.Equal(t, want, found.Status)
 	}
+
+	t.Run("only one of several concurrent resends schedules the delivery", func(t *testing.T) {
+		delivery := createDelivery(t)
+
+		const resends = 8
+		times := make([]time.Time, resends)
+		errs := make([]error, resends)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range resends {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				times[i], errs[i] = service.ScheduleEventDelivery(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus)
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		var scheduled []time.Time
+		for i, err := range errs {
+			if err == nil {
+				scheduled = append(scheduled, times[i])
+				continue
+			}
+			require.ErrorIs(t, err, datastore.ErrEventDeliveryStatusChanged)
+		}
+		require.Len(t, scheduled, 1)
+		requireStatus(t, delivery.UID, datastore.ScheduledEventStatus)
+
+		// The one that scheduled it can't queue the job.
+		require.NoError(t, service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus, scheduled[0]))
+		requireStatus(t, delivery.UID, datastore.SuccessEventStatus)
+	})
+
+	t.Run("a failed resend does not undo a newer one", func(t *testing.T) {
+		delivery := createDelivery(t)
+
+		first, err := service.ScheduleEventDelivery(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus)
+		require.NoError(t, err)
+
+		// The first job reached the queue even though its write returned an error, so
+		// the worker delivers it and the delivery is resent again.
+		require.NoError(t, service.UpdateStatusOfEventDelivery(ctx, project.UID, *delivery, datastore.SuccessEventStatus))
+		second, err := service.ScheduleEventDelivery(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus)
+		require.NoError(t, err)
+
+		require.NoError(t, service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus, first))
+		requireStatus(t, delivery.UID, datastore.ScheduledEventStatus)
+
+		require.NoError(t, service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus, second))
+		requireStatus(t, delivery.UID, datastore.SuccessEventStatus)
+	})
+
+	t.Run("a failed resend does not undo a worker update", func(t *testing.T) {
+		delivery := createDelivery(t)
+
+		scheduledAt, err := service.ScheduleEventDelivery(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus)
+		require.NoError(t, err)
+		require.NoError(t, service.UpdateStatusOfEventDelivery(ctx, project.UID, *delivery, datastore.ProcessingEventStatus))
+
+		require.NoError(t, service.RestoreEventDeliveryStatus(ctx, project.UID, delivery.UID, datastore.SuccessEventStatus, scheduledAt))
+		requireStatus(t, delivery.UID, datastore.ProcessingEventStatus)
+	})
 }
 
 func TestUpdateStatusOfEventDeliveries(t *testing.T) {
@@ -2185,6 +2242,26 @@ func (f *closedDayFixture) totals(t *testing.T) map[datastore.EventDeliveryStatu
 	require.NoError(t, err)
 	require.Equal(t, StatusTotalsFromRollup, source)
 	return totals
+}
+
+func TestScheduleAndRestoreFlagAClosedDay(t *testing.T) {
+	f := newClosedDayFixture(t)
+	ctx := context.Background()
+
+	day := utcDate(time.Now()).AddDate(0, 0, -5)
+	resent := f.seedOn(t, day, datastore.SuccessEventStatus)
+	f.rollForward(t, day)
+	require.Empty(t, staleDays(t, f.db), "seeding alone must not flag a day")
+
+	scheduledAt, err := f.service.ScheduleEventDelivery(ctx, f.project.UID, resent.UID, datastore.SuccessEventStatus)
+	require.NoError(t, err)
+	require.Equal(t, []time.Time{day}, staleDays(t, f.db), "the scheduled day was not flagged")
+
+	require.NoError(t, f.service.RefreshRecentDailyCounts(ctx))
+	require.Empty(t, staleDays(t, f.db))
+
+	require.NoError(t, f.service.RestoreEventDeliveryStatus(ctx, f.project.UID, resent.UID, datastore.SuccessEventStatus, scheduledAt))
+	require.Equal(t, []time.Time{day}, staleDays(t, f.db), "the restored day was not flagged")
 }
 
 func TestStatusTotalsFollowARetryOnAClosedDay(t *testing.T) {

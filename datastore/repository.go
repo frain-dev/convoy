@@ -21,9 +21,13 @@ type EventDeliveryRepository interface {
 	CountDeliveriesByStatus(ctx context.Context, projectID string, status EventDeliveryStatus, params SearchParams) (int64, error)
 	UpdateStatusOfEventDelivery(ctx context.Context, projectID string, eventDelivery EventDelivery, status EventDeliveryStatus) error
 	UpdateStatusOfEventDeliveries(ctx context.Context, projectID string, ids []string, status EventDeliveryStatus) error
-	// RestoreEventDeliveryStatus sets the status only if the delivery still has the
-	// expected one, so a newer update is never overwritten.
-	RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, expected, status EventDeliveryStatus) error
+	// ScheduleEventDelivery marks a delivery as scheduled only if it still has the
+	// previous status, and returns the time of the update. It returns
+	// ErrEventDeliveryStatusChanged if the status is no longer the previous one.
+	ScheduleEventDelivery(ctx context.Context, projectID, id string, previous EventDeliveryStatus) (time.Time, error)
+	// RestoreEventDeliveryStatus undoes the ScheduleEventDelivery call that returned
+	// scheduledAt. It does nothing if the delivery was updated after that.
+	RestoreEventDeliveryStatus(ctx context.Context, projectID, id string, previous EventDeliveryStatus, scheduledAt time.Time) error
 	FindDiscardedEventDeliveries(ctx context.Context, projectID, deviceId string, params SearchParams) ([]EventDelivery, error)
 	FindStuckEventDeliveriesByStatus(ctx context.Context, status EventDeliveryStatus) ([]EventDelivery, error)
 	UpdateEventDeliveryMetadata(ctx context.Context, projectID string, eventDelivery *EventDelivery) error

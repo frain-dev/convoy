@@ -94,25 +94,30 @@ func requeueEventDelivery(ctx context.Context, eventDelivery *datastore.EventDel
 
 	// The worker skips deliveries that are still marked as successful, so the status
 	// has to change before the job is written and be restored if the write fails.
+	// Only the request that changes it writes the job, so overlapping resends of the
+	// same delivery don't queue it twice.
 	previousStatus := eventDelivery.Status
-	eventDelivery.Status = datastore.ScheduledEventStatus
-	err = ed.UpdateStatusOfEventDelivery(ctx, g.UID, *eventDelivery, datastore.ScheduledEventStatus)
+	scheduledAt, err := ed.ScheduleEventDelivery(ctx, g.UID, eventDelivery.UID, previousStatus)
+	if errors.Is(err, datastore.ErrEventDeliveryStatusChanged) {
+		return &ServiceError{ErrMsg: err.Error(), Err: err}
+	}
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to update event delivery status", "error", err)
 		return &ServiceError{ErrMsg: "an error occurred while trying to resend event", Err: err}
 	}
+	eventDelivery.Status = datastore.ScheduledEventStatus
 
 	err = q.Write(ctx, taskName, convoy.EventQueue, job)
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("error occurred re-enqueing old event - %s: %v", eventDelivery.UID, err))
 
 		// The write may have failed because the request was cancelled. The job can also
-		// have reached the queue despite the error, so only undo our own status.
+		// have reached the queue despite the error, so only undo our own update.
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queueFailureCleanupTimeout)
 		defer cancel()
 
 		eventDelivery.Status = previousStatus
-		if restoreErr := ed.RestoreEventDeliveryStatus(restoreCtx, g.UID, eventDelivery.UID, datastore.ScheduledEventStatus, previousStatus); restoreErr != nil {
+		if restoreErr := ed.RestoreEventDeliveryStatus(restoreCtx, g.UID, eventDelivery.UID, previousStatus, scheduledAt); restoreErr != nil {
 			logger.ErrorContext(ctx, "failed to restore event delivery status", "error", restoreErr)
 		}
 
