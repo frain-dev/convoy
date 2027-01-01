@@ -230,7 +230,12 @@ func (i *Ingest) handler(ctx context.Context, source *datastore.Source, msg stri
 
 		payload = p
 	} else {
-		payload = raw
+		// raw holds numbers as float64, so decode again to keep their original text.
+		decoder := json.NewDecoder(strings.NewReader(msg))
+		decoder.UseNumber()
+		if err := decoder.Decode(&payload); err != nil {
+			return err
+		}
 	}
 
 	// transform to required payload
