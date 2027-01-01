@@ -141,7 +141,8 @@ func compare(payload, filter map[string]interface{}) (bool, error) {
 				}
 				pass = append(pass, check)
 
-			case interface{}:
+			default:
+				// includes null, which `case interface{}` does not match
 				check, err := cmp["$eq"](payloadVal, filterVal)
 				if err != nil {
 					return false, err
