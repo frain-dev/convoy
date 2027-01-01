@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -191,7 +192,7 @@ func createEvent(ctx context.Context, endpointIDs []string, newMessage *newEvent
 	err = queuer.Write(ctx, convoy.CreateEventProcessor, convoy.CreateEventQueue, job)
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("Error occurred sending new event to the queue %s", err))
-		return nil, &ServiceError{ErrMsg: err.Error()}
+		return nil, util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue event"))
 	}
 	logger.DebugContext(ctx, "event written to queue", "duration", time.Since(startQueue))
 
