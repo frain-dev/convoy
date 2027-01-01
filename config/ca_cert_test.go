@@ -367,4 +367,51 @@ func TestLoadClientCertificateWithCache(t *testing.T) {
 		require.NotNil(t, cache.Get("endpoint-2"))
 		require.Equal(t, 2, cache.Size())
 	})
+
+	t.Run("should reload certificate when cert or key changes for same cache key", func(t *testing.T) {
+		cache.Clear()
+
+		notBefore := time.Now().Add(-1 * time.Minute)
+		notAfter := time.Now().Add(1 * time.Hour)
+
+		cert1PEM, key1PEM, err := generateTestCert(notBefore, notAfter)
+		require.NoError(t, err)
+
+		cert2PEM, key2PEM, err := generateTestCert(notBefore, notAfter)
+		require.NoError(t, err)
+
+		cacheKey := "endpoint-rotate"
+
+		cert1, err := LoadClientCertificateWithCache(cacheKey, cert1PEM, key1PEM)
+		require.NoError(t, err)
+		require.NotNil(t, cert1)
+
+		cert2, err := LoadClientCertificateWithCache(cacheKey, cert2PEM, key2PEM)
+		require.NoError(t, err)
+		require.NotNil(t, cert2)
+
+		require.NotEqual(t, cert1.Certificate[0], cert2.Certificate[0])
+		require.Equal(t, 1, cache.Size())
+	})
+
+	t.Run("should return error when rotated cert is invalid for same cache key", func(t *testing.T) {
+		cache.Clear()
+
+		notBefore := time.Now().Add(-1 * time.Minute)
+		notAfter := time.Now().Add(1 * time.Hour)
+
+		cert1PEM, key1PEM, err := generateTestCert(notBefore, notAfter)
+		require.NoError(t, err)
+
+		cacheKey := "endpoint-rotate-invalid"
+
+		cert1, err := LoadClientCertificateWithCache(cacheKey, cert1PEM, key1PEM)
+		require.NoError(t, err)
+		require.NotNil(t, cert1)
+
+		cert2, err := LoadClientCertificateWithCache(cacheKey, "invalid-cert", "invalid-key")
+		require.Error(t, err)
+		require.Nil(t, cert2)
+		require.Nil(t, cache.Get(cacheKey))
+	})
 }

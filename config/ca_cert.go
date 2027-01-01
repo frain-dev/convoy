@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -118,21 +119,34 @@ func LoadClientCertificate(certString, keyString string) (*tls.Certificate, erro
 	return &cert, nil
 }
 
+func clientCertFingerprint(certString, keyString string) [32]byte {
+	h := sha256.New()
+	_, _ = h.Write([]byte(certString))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(keyString))
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
+}
+
 // LoadClientCertificateWithCache loads a client certificate with caching support.
-// It first checks the cache for a valid parsed certificate. If not found or expired,
-// it parses the certificate, validates it, and stores it in the cache.
+// It first checks the cache for a valid parsed certificate whose PEM material matches
+// certString and keyString. If not found, expired, or rotated, it parses the certificate,
+// validates it, and stores it in the cache.
 // The cacheKey should be a unique identifier for the certificate (e.g., endpoint ID).
 func LoadClientCertificateWithCache(cacheKey, certString, keyString string) (*tls.Certificate, error) {
 	cache := GetCertCache()
+	fp := clientCertFingerprint(certString, keyString)
 
 	// Try to get from cache first
-	if cachedCert := cache.Get(cacheKey); cachedCert != nil {
+	if cachedCert := cache.GetMatching(cacheKey, fp); cachedCert != nil {
 		return cachedCert, nil
 	}
 
-	// Not in cache or expired, load and validate
+	// Not in cache, expired, or rotated; load and validate
 	cert, err := LoadClientCertificate(certString, keyString)
 	if err != nil {
+		cache.Delete(cacheKey)
 		return nil, err
 	}
 
@@ -151,7 +165,7 @@ func LoadClientCertificateWithCache(cacheKey, certString, keyString string) (*tl
 	}
 
 	// Store in cache
-	cache.Set(cacheKey, cert, expiresAt)
+	cache.SetWithFingerprint(cacheKey, cert, expiresAt, fp)
 
 	return cert, nil
 }

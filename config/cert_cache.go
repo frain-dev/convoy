@@ -8,9 +8,11 @@ import (
 
 // CertCacheEntry represents a cached certificate with its parsed form and expiration time
 type CertCacheEntry struct {
-	Cert      *tls.Certificate
-	ExpiresAt time.Time
-	CachedAt  time.Time
+	Cert           *tls.Certificate
+	ExpiresAt      time.Time
+	CachedAt       time.Time
+	Fingerprint    [32]byte
+	HasFingerprint bool
 }
 
 // CertCache provides a thread-safe cache for parsed client certificates
@@ -55,6 +57,28 @@ func (cc *CertCache) Get(key string) *tls.Certificate {
 	return entry.Cert
 }
 
+// GetMatching retrieves a cached certificate by its cache key only if its
+// fingerprint matches the requested certificate/key material and it has not expired.
+func (cc *CertCache) GetMatching(key string, fingerprint [32]byte) *tls.Certificate {
+	cc.mu.RLock()
+	defer cc.mu.RUnlock()
+
+	entry, exists := cc.cache[key]
+	if !exists {
+		return nil
+	}
+
+	if time.Now().After(entry.ExpiresAt) {
+		return nil
+	}
+
+	if !entry.HasFingerprint || entry.Fingerprint != fingerprint {
+		return nil
+	}
+
+	return entry.Cert
+}
+
 // Set stores a parsed certificate in the cache with the given key
 func (cc *CertCache) Set(key string, cert *tls.Certificate, expiresAt time.Time) {
 	cc.mu.Lock()
@@ -64,6 +88,21 @@ func (cc *CertCache) Set(key string, cert *tls.Certificate, expiresAt time.Time)
 		Cert:      cert,
 		ExpiresAt: expiresAt,
 		CachedAt:  time.Now(),
+	}
+}
+
+// SetWithFingerprint stores a parsed certificate in the cache along with the
+// fingerprint of its source PEM material so rotations invalidate stale entries.
+func (cc *CertCache) SetWithFingerprint(key string, cert *tls.Certificate, expiresAt time.Time, fingerprint [32]byte) {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+
+	cc.cache[key] = &CertCacheEntry{
+		Cert:           cert,
+		ExpiresAt:      expiresAt,
+		CachedAt:       time.Now(),
+		Fingerprint:    fingerprint,
+		HasFingerprint: true,
 	}
 }
 
