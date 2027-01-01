@@ -325,7 +325,7 @@ func TestEventService_requeueEventDelivery(t *testing.T) {
 				ml.EXPECT().ErrorContext(gomock.Any(), gomock.Any()).Times(1)
 			},
 			wantErr:    true,
-			wantErrMsg: "error occurred re-enqueing old event - 123",
+			wantErrMsg: "failed to queue event",
 		},
 	}
 	for _, tc := range tests {
@@ -347,7 +347,7 @@ func TestEventService_requeueEventDelivery(t *testing.T) {
 			err = requeueEventDelivery(tc.args.ctx, tc.args.eventDelivery, tc.args.g, tc.args.eventDeliveryRepo, tc.args.queuer, tc.args.logger)
 			if tc.wantErr {
 				require.NotNil(t, err)
-				require.Equal(t, tc.wantErrMsg, err.(*ServiceError).Error())
+				require.Equal(t, tc.wantErrMsg, err.Error())
 				return
 			}
 

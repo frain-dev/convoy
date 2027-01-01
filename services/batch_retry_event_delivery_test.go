@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideBatchRetryEventDeliveryService(ctrl *gomock.Controller, f *datastore.Filter) *BatchRetryEventDeliveryService {
@@ -299,4 +301,31 @@ func TestBatchRetryEventDeliveryService_Run(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestBatchRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	es := provideBatchRetryEventDeliveryService(ctrl, &datastore.Filter{
+		Project:     &datastore.Project{UID: "123"},
+		EndpointIDs: []string{"abc"},
+		EventID:     "13429",
+	})
+
+	es.BatchRetryRepo.(*mocks.MockBatchRetryRepository).EXPECT().FindActiveBatchRetry(gomock.Any(), "123").
+		Return(nil, datastore.ErrBatchRetryNotFound)
+	es.BatchRetryRepo.(*mocks.MockBatchRetryRepository).EXPECT().CreateBatchRetry(gomock.Any(), gomock.Any())
+	es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository).EXPECT().
+		CountEventDeliveries(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(int64(10), nil)
+	es.Queue.(*mocks.MockQueuer).EXPECT().WriteWithoutTimeout(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(errors.New("queue down"))
+	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+
+	err := es.Run(context.Background())
+
+	var se *util.ServiceError
+	require.True(t, errors.As(err, &se))
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 }

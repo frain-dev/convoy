@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -13,6 +15,7 @@ import (
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 	"github.com/frain-dev/convoy/worker/task"
 )
 
@@ -95,7 +98,7 @@ func requeueEventDelivery(ctx context.Context, eventDelivery *datastore.EventDel
 	err = q.Write(ctx, taskName, convoy.EventQueue, job)
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("error occurred re-enqueing old event - %s: %v", eventDelivery.UID, err))
-		return &ServiceError{ErrMsg: fmt.Sprintf("error occurred re-enqueing old event - %s", eventDelivery.UID), Err: err}
+		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue event"))
 	}
 
 	return nil

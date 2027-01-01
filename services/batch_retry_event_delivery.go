@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -12,6 +13,7 @@ import (
 	log "github.com/frain-dev/convoy/pkg/logger"
 	"github.com/frain-dev/convoy/pkg/msgpack"
 	"github.com/frain-dev/convoy/queue"
+	"github.com/frain-dev/convoy/util"
 )
 
 type BatchRetryEventDeliveryService struct {
@@ -76,7 +78,7 @@ func (e *BatchRetryEventDeliveryService) Run(ctx context.Context) error {
 	err = e.Queue.WriteWithoutTimeout(ctx, convoy.BatchRetryProcessor, convoy.BatchRetryQueue, job)
 	if err != nil {
 		e.Logger.ErrorContext(ctx, "failed to queue batch retry job", "error", err)
-		return &ServiceError{ErrMsg: "failed to queue batch retry job", Err: err}
+		return util.NewServiceError(http.StatusInternalServerError, errors.New("failed to queue batch retry job"))
 	}
 
 	return nil

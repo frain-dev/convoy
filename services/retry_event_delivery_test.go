@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,6 +12,7 @@ import (
 	"github.com/frain-dev/convoy/config"
 	"github.com/frain-dev/convoy/datastore"
 	"github.com/frain-dev/convoy/mocks"
+	"github.com/frain-dev/convoy/util"
 )
 
 func provideRetryEventDeliveryService(ctrl *gomock.Controller, eventDelivery *datastore.EventDelivery, project *datastore.Project) *RetryEventDeliveryService {
@@ -230,4 +233,30 @@ func TestRetryEventDeliveryService_Run(t *testing.T) {
 			require.Nil(t, err)
 		})
 	}
+}
+
+func TestRetryEventDeliveryService_Run_QueueWriteFails(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	es := provideRetryEventDeliveryService(ctrl, &datastore.EventDelivery{
+		UID:    "123",
+		Status: datastore.FailureEventStatus,
+	}, &datastore.Project{UID: "abc"})
+	es.Logger = mocks.NewMockLogger(ctrl)
+
+	es.EndpointRepo.(*mocks.MockEndpointRepository).EXPECT().FindEndpointByID(gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(&datastore.Endpoint{Status: datastore.ActiveEndpointStatus}, nil)
+	es.EventDeliveryRepo.(*mocks.MockEventDeliveryRepository).EXPECT().
+		UpdateStatusOfEventDelivery(gomock.Any(), gomock.Any(), gomock.Any(), datastore.ScheduledEventStatus)
+	es.Queue.(*mocks.MockQueuer).EXPECT().Write(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(errors.New("queue down"))
+	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	es.Logger.(*mocks.MockLogger).EXPECT().ErrorContext(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+
+	err := es.Run(context.Background())
+
+	var se *util.ServiceError
+	require.True(t, errors.As(err, &se))
+	require.Equal(t, http.StatusInternalServerError, se.ErrCode())
 }
