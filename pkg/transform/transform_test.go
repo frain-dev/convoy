@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -137,6 +138,38 @@ func TestTransformScriptTimeoutMalformedScript(t *testing.T) {
 	transformer := NewTransformer()
 	_, _, err := transformer.Transform(function, p)
 	require.True(t, strings.Contains(err.Error(), ErrMaxExecutionTimeElapsed.Error()))
+}
+
+func TestTransformStopsTimeoutTimerAfterCompletion(t *testing.T) {
+	function := `function transform(payload) { return payload.name; }`
+	transformer := NewTransformer()
+	transformer.deadline = 30 * time.Millisecond
+
+	res, _, err := transformer.Transform(function, Payload{Name: "first"})
+	require.NoError(t, err)
+	require.Equal(t, "first", res)
+
+	time.Sleep(60 * time.Millisecond)
+
+	res, _, err = transformer.Transform(function, Payload{Name: "second"})
+	require.NoError(t, err)
+	require.Equal(t, "second", res)
+}
+
+func TestRunStringUnsafeStopsTimeoutTimerAfterCompletion(t *testing.T) {
+	script := `payload.name`
+	transformer := NewTransformer()
+	transformer.deadline = 30 * time.Millisecond
+
+	res, _, err := transformer.RunStringUnsafe(script, Payload{Name: "first"})
+	require.NoError(t, err)
+	require.Equal(t, "first", res.(interface{ Export() interface{} }).Export())
+
+	time.Sleep(60 * time.Millisecond)
+
+	res, _, err = transformer.RunStringUnsafe(script, Payload{Name: "second"})
+	require.NoError(t, err)
+	require.Equal(t, "second", res.(interface{ Export() interface{} }).Export())
 }
 
 func BenchmarkRunStringRaw(b *testing.B) {
