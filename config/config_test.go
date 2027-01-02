@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kelseyhightower/envconfig"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -1236,4 +1237,42 @@ func Test_RedisCredentialsFormatValidation(t *testing.T) {
 
 	c := &Configuration{Redis: RedisConfiguration{Scheme: "redis", Host: "localhost", Port: 6379, CredentialsFormat: "litteral"}}
 	require.Error(t, validate(c))
+}
+
+func TestDatabaseConfigurationUnixSocket(t *testing.T) {
+	cfg := DatabaseConfiguration{
+		Scheme: "postgres", Host: "/run/pg & test", Port: 5433,
+		Username: "postgres", Password: "a/b", Database: "convoy",
+		Options: "sslmode=disable&application_name=convoy",
+	}
+	pool, err := pgxpool.ParseConfig(cfg.BuildDsn())
+	require.NoError(t, err)
+	conn := pool.ConnConfig
+	require.Equal(t, cfg.Host, conn.Host)
+	require.Equal(t, uint16(5433), conn.Port)
+	require.Equal(t, cfg.Database, conn.Database)
+	require.Equal(t, cfg.Username, conn.User)
+	require.Equal(t, cfg.Password, conn.Password)
+	require.Equal(t, "convoy", conn.RuntimeParams["application_name"])
+
+	cfg.DSN = "postgres:///other?host=/tmp"
+	require.Equal(t, cfg.DSN, cfg.BuildDsn())
+}
+
+func TestRedisConfigurationUnixSocket(t *testing.T) {
+	cfg := RedisConfiguration{
+		Scheme: "unix", Host: "/run/redis #1.sock", Port: 6379,
+		Username: "default", Password: "a/b", CredentialsFormat: RedisCredentialsFormatLiteral,
+		Database: "3",
+	}
+	opts, err := redis.ParseURL(cfg.BuildDsn()[0])
+	require.NoError(t, err)
+	require.Equal(t, "unix", opts.Network)
+	require.Equal(t, cfg.Host, opts.Addr)
+	require.Equal(t, 3, opts.DB)
+	require.Equal(t, cfg.Username, opts.Username)
+	require.Equal(t, cfg.Password, opts.Password)
+
+	cfg = RedisConfiguration{Scheme: "unix", Host: "/tmp/redis.sock"}
+	require.Equal(t, []string{"unix:///tmp/redis.sock"}, cfg.BuildDsn())
 }

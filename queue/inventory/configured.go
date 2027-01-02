@@ -118,10 +118,10 @@ func configuredLocation(cfg config.Configuration, provider string) string {
 		dc := cfg.Database
 		if dsn := dc.BuildDsn(); dsn != "" {
 			if parsed, err := pgx.ParseConfig(dsn); err == nil {
-				return fmt.Sprintf("%s:%d/%s/convoy", strings.ToLower(parsed.Host), parsed.Port, parsed.Database)
+				return fmt.Sprintf("%s:%d/%s/convoy", locationHost(parsed.Host), parsed.Port, parsed.Database)
 			}
 		}
-		return fmt.Sprintf("%s:%d/%s/convoy", strings.ToLower(dc.Host), dc.Port, dc.Database)
+		return fmt.Sprintf("%s:%d/%s/convoy", locationHost(dc.Host), dc.Port, dc.Database)
 	}
 	addresses := cfg.Redis.SentinelAddresses()
 	if !cfg.Redis.IsSentinel() {
@@ -141,8 +141,16 @@ func configuredLocation(cfg config.Configuration, provider string) string {
 	if database == "" {
 		database = "0"
 	}
-	location, _ := json.Marshal([]any{strings.ToLower(cfg.Redis.Host), cfg.Redis.Port, addresses, cfg.Redis.MasterName, database, "asynq"})
+	location, _ := json.Marshal([]any{locationHost(cfg.Redis.Host), cfg.Redis.Port, addresses, cfg.Redis.MasterName, database, "asynq"})
 	return string(location)
+}
+
+// DNS names are case-insensitive, but Unix socket paths can be case-sensitive.
+func locationHost(host string) string {
+	if strings.HasPrefix(host, "/") {
+		return host
+	}
+	return strings.ToLower(host)
 }
 
 type inspectionContext struct{ ctx context.Context }

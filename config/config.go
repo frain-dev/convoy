@@ -422,6 +422,18 @@ func (dc DatabaseConfiguration) BuildDsn() string {
 		authPart = fmt.Sprintf("%s@", authPrefix)
 	}
 
+	// PostgreSQL selects the socket directory through host and the socket filename through port.
+	if strings.HasPrefix(dc.Host, "/") {
+		query := "host=" + url.QueryEscape(dc.Host)
+		if dc.Port != 0 {
+			query += fmt.Sprintf("&port=%d", dc.Port)
+		}
+		if dc.Options != "" {
+			query += "&" + dc.Options
+		}
+		return dc.Scheme + "://" + authPart + "/" + url.PathEscape(dc.Database) + "?" + query
+	}
+
 	dbPart := ""
 	if dc.Database != "" {
 		dbPart = fmt.Sprintf("/%s", dc.Database)
@@ -542,6 +554,15 @@ func (rc RedisConfiguration) BuildDsn() []string {
 		} else {
 			authPart = fmt.Sprintf("%s:%s@", rc.Username, rc.Password)
 		}
+	}
+
+	if rc.Scheme == "unix" {
+		socket := url.URL{Path: rc.Host}
+		dsn := "unix://" + authPart + socket.EscapedPath()
+		if rc.Database != "" {
+			dsn += "?db=" + url.QueryEscape(rc.Database)
+		}
+		return []string{dsn}
 	}
 
 	dbPart := ""
